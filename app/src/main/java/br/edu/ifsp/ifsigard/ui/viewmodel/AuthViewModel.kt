@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import br.edu.ifsp.ifsigard.data.entity.Usuario
 import br.edu.ifsp.ifsigard.data.repository.MuralRepository
+import br.edu.ifsp.ifsigard.util.InputValidators
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -60,9 +61,10 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
 
         val emailTrimmed = email.trim().lowercase(Locale.ROOT)
 
-        // HU01 Caso 03: Campos vazios
-        if (emailTrimmed.isBlank()) {
-            erroEmail = "Informe o e-mail"
+        // HU01 Caso 03, 04, 05 & RN01: Validacao de campos, formato e dominio institucional
+        val validacaoEmail = InputValidators.validarEmailInstitucional(emailTrimmed)
+        if (validacaoEmail != null) {
+            erroEmail = validacaoEmail
             valido = false
         }
         if (senha.isBlank()) {
@@ -71,21 +73,6 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
         }
 
         if (!valido) return
-
-        // HU01 Caso 04: Formato invalido
-        if (!emailTrimmed.contains("@") || emailTrimmed.startsWith("@") || emailTrimmed.endsWith("@")) {
-            erroEmail = "E-mail inválido"
-            return
-        }
-
-        // HU01 Caso 05 & RN01: Dominio institucional obrigatorio (@aluno.ifsp.edu.br e @ifsp.edu.br)
-        val isDominioInstitucional = emailTrimmed.endsWith("@aluno.ifsp.edu.br") ||
-                emailTrimmed.endsWith("@ifsp.edu.br")
-
-        if (!isDominioInstitucional) {
-            erroEmail = "Use seu e-mail institucional"
-            return
-        }
 
         viewModelScope.launch {
             isLoading = true

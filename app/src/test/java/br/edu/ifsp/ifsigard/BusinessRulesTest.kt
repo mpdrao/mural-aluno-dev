@@ -4,295 +4,567 @@ import br.edu.ifsp.ifsigard.data.entity.Aviso
 import br.edu.ifsp.ifsigard.data.entity.PerfilUsuario
 import br.edu.ifsp.ifsigard.data.entity.TipoAviso
 import br.edu.ifsp.ifsigard.data.entity.Usuario
+import br.edu.ifsp.ifsigard.data.local.SeedManager
+import br.edu.ifsp.ifsigard.data.repository.MuralRepository
+import br.edu.ifsp.ifsigard.ui.viewmodel.AuthViewModel
+import br.edu.ifsp.ifsigard.ui.viewmodel.AvisoFormViewModel
+import br.edu.ifsp.ifsigard.ui.viewmodel.FiltroData
+import br.edu.ifsp.ifsigard.ui.viewmodel.FiltroHorario
+import br.edu.ifsp.ifsigard.ui.viewmodel.MuralViewModel
 import br.edu.ifsp.ifsigard.util.DateUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BusinessRulesTest {
 
-    // HU01 Caso 03, 04, 05: Validacoes de login (RN01)
+    private val testDispatcher = StandardTestDispatcher()
+
+    private lateinit var usuarioDao: FakeUsuarioDao
+    private lateinit var cursoDao: FakeCursoDao
+    private lateinit var turmaDao: FakeTurmaDao
+    private lateinit var avisoDao: FakeAvisoDao
+    private lateinit var metadataDao: FakeAppMetadataDao
+    private lateinit var repository: MuralRepository
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(testDispatcher)
+        usuarioDao = FakeUsuarioDao()
+        cursoDao = FakeCursoDao()
+        turmaDao = FakeTurmaDao()
+        avisoDao = FakeAvisoDao()
+        metadataDao = FakeAppMetadataDao()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun createSeededRepository(scope: TestScope, nowProvider: () -> Long = { System.currentTimeMillis() }): MuralRepository {
+        return MuralRepository(
+            usuarioDao = usuarioDao,
+            turmaDao = turmaDao,
+            avisoDao = avisoDao,
+            ensureSeededBlock = {
+                SeedManager.ensureSeeded(
+                    usuarioDao = usuarioDao,
+                    cursoDao = cursoDao,
+                    turmaDao = turmaDao,
+                    avisoDao = avisoDao,
+                    appMetadataDao = metadataDao,
+                    nowProvider = nowProvider
+                )
+            },
+            coroutineScope = scope
+        )
+    }
+
+    // =========================================================================
+    // Ponto 2 & HU01 / RN01: Login com dominio institucional @aluno.ifsp.edu.br / @ifsp.edu.br
+    // =========================================================================
     @Test
-    fun testHU01_validacaoEmailInstitucional() {
-        val emailAlunoSp = "lucas.silva@aluno.ifsp.edu.br"
-        val emailAlunoMaria = "maria@aluno.ifsp.edu.br"
-        val emailProfessorAna = "ana@ifsp.edu.br"
-        val emailProfessorCarlos = "carlos@ifsp.edu.br"
-        val emailCae = "cae@ifsp.edu.br"
-        val emailCoordenacao = "coordenacao@ifsp.edu.br"
+    fun testHU01_loginRealRejeitaDominioNaoInstitucionalEAceitaIfspEduBr() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        advanceUntilIdle()
 
-        val emailOutroDominio = "maria@outro.edu.br"
-        val emailSemArroba = "maria.aluno.ifsp.edu.br"
-        val emailGmail = "maria@gmail.com"
-        val emailVazio = ""
+        val authVm = AuthViewModel(repository)
 
-        fun validarEmail(email: String): String? {
-            val t = email.trim().lowercase(Locale.ROOT)
-            if (t.isBlank()) return "Informe o e-mail"
-            if (!t.contains("@") || t.startsWith("@") || t.endsWith("@")) return "E-mail inválido"
-            val isInst = t.endsWith("@aluno.ifsp.edu.br") || t.endsWith("@ifsp.edu.br")
-            if (!isInst) return "Use seu e-mail institucional"
-            return null
+        // Dominio nao institucional deve ser rejeitado pelo app real
+        authVm.preencherCredenciais("maria@gmail.com", "123")
+        var logou = false
+        authVm.login { logou = true }
+        advanceUntilIdle()
+        assertFalse(logou)
+        assertEquals("Use seu e-mail institucional", authVm.erroEmail)
+
+        authVm.preencherCredenciais("ana@outro.edu.br", "123")
+        authVm.login { logou = true }
+        advanceUntilIdle()
+        assertFalse(logou)
+        assertEquals("Use seu e-mail institucional", authVm.erroEmail)
+
+        // Formato invalido e campos vazios
+        authVm.preencherCredenciais("", "")
+        authVm.login {}
+        assertEquals("Informe o e-mail", authVm.erroEmail)
+        assertEquals("Informe a senha", authVm.erroSenha)
+
+        authVm.preencherCredenciais("maria.aluno.ifsp.edu.br", "123")
+        authVm.login {}
+        assertEquals("E-mail inválido", authVm.erroEmail)
+
+        // Senha incorreta
+        authVm.preencherCredenciais("maria@aluno.ifsp.edu.br", "errada")
+        authVm.login {}
+        advanceUntilIdle()
+        assertEquals("E-mail ou senha incorretos", authVm.erroEmail)
+
+        // Login valido de aluno (@aluno.ifsp.edu.br)
+        var userLogado: Usuario? = null
+        authVm.preencherCredenciais("maria@aluno.ifsp.edu.br", "123")
+        authVm.login { userLogado = it }
+        advanceUntilIdle()
+        assertNotNull(userLogado)
+        assertEquals(PerfilUsuario.ALUNO, userLogado?.perfil)
+        assertFalse(userLogado!!.isServidor())
+
+        // Login valido de servidor (@ifsp.edu.br)
+        authVm.logout {}
+        authVm.preencherCredenciais("ana@ifsp.edu.br", "123")
+        authVm.login { userLogado = it }
+        advanceUntilIdle()
+        assertNotNull(userLogado)
+        assertEquals(PerfilUsuario.PROFESSOR, userLogado?.perfil)
+        assertTrue(userLogado!!.isServidor())
+    }
+
+    // =========================================================================
+    // Ponto 1: MuralViewModel deve emitir avisos reativamente ao coletar StateFlow
+    // =========================================================================
+    @Test
+    fun testPonto01_muralViewModelEscutaBancoReativamente() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        val muralVm = MuralViewModel(repository)
+
+        val collected = mutableListOf<List<Aviso>>()
+        val job = backgroundScope.launch {
+            muralVm.avisos.collect { collected.add(it) }
         }
 
-        assertEquals(null, validarEmail(emailAlunoSp))
-        assertEquals(null, validarEmail(emailAlunoMaria))
-        assertEquals(null, validarEmail(emailProfessorAna))
-        assertEquals(null, validarEmail(emailProfessorCarlos))
-        assertEquals(null, validarEmail(emailCae))
-        assertEquals(null, validarEmail(emailCoordenacao))
+        advanceUntilIdle()
 
-        assertEquals("Informe o e-mail", validarEmail(emailVazio))
-        assertEquals("E-mail inválido", validarEmail(emailSemArroba))
-        assertEquals("Use seu e-mail institucional", validarEmail(emailGmail))
-        assertEquals("Use seu e-mail institucional", validarEmail(emailOutroDominio))
+        // Deve conter os 3 avisos de hoje ordenados por horaInicio (13:30, 19:00, 20:50)
+        val avisosHoje = muralVm.avisos.value
+        assertEquals("Mural deve carregar os 3 avisos de hoje", 3, avisosHoje.size)
+        assertEquals("13:30", avisosHoje[0].horaInicio)
+        assertEquals("19:00", avisosHoje[1].horaInicio)
+        assertEquals("20:50", avisosHoje[2].horaInicio)
+
+        // Publica novo aviso para hoje e verifica atualizacao reativa imediata
+        val profAna = usuarioDao.findByEmail("ana@ifsp.edu.br")!!
+        val res = repository.salvarAviso(
+            tipo = TipoAviso.OUTRO,
+            turmaId = 6L,
+            turmaNome = "Técnico 1º ano",
+            data = DateUtils.todayBr(),
+            horaInicio = "08:00",
+            horaFim = "09:40",
+            mensagem = "Aviso matutino de teste",
+            substituto = null,
+            reposicaoData = null,
+            reposicaoHora = null,
+            autor = profAna
+        )
+        assertTrue(res.isSuccess)
+        advanceUntilIdle()
+
+        val atualizados = muralVm.avisos.value
+        assertEquals(4, atualizados.size)
+        assertEquals("08:00", atualizados[0].horaInicio)
+
+        job.cancel()
     }
 
-    // HU01 Caso 01 & 02: Perfil do usuario e permissao de publicacao (RN02)
+    // =========================================================================
+    // Ponto 3, 4 & 7: Seed concorrente nao duplica, nao corrompe datas, calcula tardio e nao ressuscita excluidos
+    // =========================================================================
     @Test
-    fun testRN02_apenasServidorPodePublicar() {
-        val aluno = Usuario(id = 1, nome = "Lucas", email = "lucas@aluno.ifsp.edu.br", senha = "123", perfil = PerfilUsuario.ALUNO)
-        val professor = Usuario(id = 2, nome = "Carlos", email = "carlos@ifsp.edu.br", senha = "123", perfil = PerfilUsuario.PROFESSOR)
-        val cae = Usuario(id = 3, nome = "CAE", email = "cae@ifsp.edu.br", senha = "123", perfil = PerfilUsuario.CAE)
-        val coordenacao = Usuario(id = 4, nome = "Coord", email = "coord@ifsp.edu.br", senha = "123", perfil = PerfilUsuario.COORDENACAO)
+    fun testPontos03_04_07_seedUnicoThreadSafeTardioENaoRecriaExcluidos() = runTest(testDispatcher) {
+        // Executa 5 chamadas concorrentes ao SeedManager
+        val jobs = (1..5).map {
+            async(Dispatchers.Default) {
+                SeedManager.ensureSeeded(usuarioDao, cursoDao, turmaDao, avisoDao, metadataDao)
+            }
+        }
+        jobs.awaitAll()
 
-        assertFalse("Aluno nao deve ser servidor (sem botao novo aviso)", aluno.isServidor())
-        assertTrue("Professor deve ser servidor (com botao novo aviso)", professor.isServidor())
-        assertTrue("CAE deve ser servidor (com botao novo aviso)", cae.isServidor())
-        assertTrue("Coordenacao deve ser servidor (com botao novo aviso)", coordenacao.isServidor())
-    }
+        val todos = avisoDao.getAllList()
+        assertEquals("Carga inicial deve gerar exatamente 4 avisos", 4, todos.size)
 
-    // HU02 Caso 01: Ordenacao dos avisos do dia por horario (RN08)
-    @Test
-    fun testHU02_ordenacaoAvisosPorHorario() {
-        val hoje = DateUtils.todayIso()
-        val a1 = Aviso(id = 1, tipo = TipoAviso.AULA_CANCELADA, turmaId = 1, turmaNome = "BCC 3º sem", data = hoje, horaInicio = "19:00", horaFim = "20:40", mensagem = "A1", autorId = 1, autorNome = "Prof")
-        val a2 = Aviso(id = 2, tipo = TipoAviso.AULA_CANCELADA, turmaId = 2, turmaNome = "BCC 3º sem", data = hoje, horaInicio = "13:30", horaFim = "15:10", mensagem = "A2", autorId = 1, autorNome = "Prof")
-        val a3 = Aviso(id = 3, tipo = TipoAviso.OUTRO, turmaId = 3, turmaNome = "BCC 1º sem", data = hoje, horaInicio = "20:50", horaFim = "22:30", mensagem = "A3", autorId = 2, autorNome = "CAE")
-
-        val lista = listOf(a1, a2, a3)
-        val ordenada = lista.sortedWith(compareBy({ it.data }, { it.horaInicio }))
-
-        assertEquals("13:30", ordenada[0].horaInicio)
-        assertEquals("19:00", ordenada[1].horaInicio)
-        assertEquals("20:50", ordenada[2].horaInicio)
-        assertEquals("Outro aviso", TipoAviso.OUTRO.label)
-    }
-
-    // HU02 Caso 04: Filtro por data (Hoje vs Amanha)
-    @Test
-    fun testHU02_filtroDataHojeAmanha() {
         val hoje = DateUtils.todayIso()
         val amanha = DateUtils.tomorrowIso()
+        val deHoje = todos.filter { it.data == hoje }
+        val deAmanha = todos.filter { it.data == amanha }
+        assertEquals("Devem existir exatamente 3 avisos para hoje", 3, deHoje.size)
+        assertEquals("Deve existir exatamente 1 aviso para amanha", 1, deAmanha.size)
 
-        val aHoje = Aviso(id = 1, tipo = TipoAviso.AULA_CANCELADA, turmaId = 1, turmaNome = "BCC", data = hoje, horaInicio = "13:30", horaFim = "15:10", mensagem = "M", autorId = 1, autorNome = "P")
-        val aAmanha = Aviso(id = 2, tipo = TipoAviso.TROCA_DE_AULA, turmaId = 2, turmaNome = "ADS", data = amanha, horaInicio = "19:00", horaFim = "20:40", mensagem = "T", autorId = 1, autorNome = "P")
+        // Ponto 7: Se rodado antes das 13:30 de hoje, ou no proprio dia (<24h), avisos de hoje sao tardios dinamicamente
+        val calMeiaNoite = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 5)
+            set(Calendar.SECOND, 0)
+        }
+        val avisosFreshDao = FakeAvisoDao()
+        val metaFreshDao = FakeAppMetadataDao()
+        SeedManager.ensureSeeded(
+            usuarioDao,
+            cursoDao,
+            turmaDao,
+            avisosFreshDao,
+            metaFreshDao,
+            nowProvider = { calMeiaNoite.timeInMillis }
+        )
+        val seededFresh = avisosFreshDao.getAllList()
+        val deHojeFresh = seededFresh.filter { it.data == hoje }
+        assertEquals(3, deHojeFresh.size)
+        assertTrue("Todos os 3 avisos de hoje (<24h) devem ter selo tardio", deHojeFresh.all { it.isTardio })
+        val deAmanhaFresh = seededFresh.first { it.data == amanha }
+        assertFalse("Aviso de amanha 19:00 com >24h nao deve ser tardio", deAmanhaFresh.isTardio)
 
-        val avisos = listOf(aHoje, aAmanha)
+        // Ponto 3: Excluir todos os 3 avisos de hoje pelos seus respectivos autores e reexecutar seed
+        val repo = MuralRepository(usuarioDao, turmaDao, avisoDao, {
+            SeedManager.ensureSeeded(usuarioDao, cursoDao, turmaDao, avisoDao, metadataDao)
+        }, this)
 
-        val filtradosHoje = avisos.filter { DateUtils.normalizeToIso(it.data) == hoje }
-        val filtradosAmanha = avisos.filter { DateUtils.normalizeToIso(it.data) == amanha }
+        for (aviso in deHoje) {
+            val autor = usuarioDao.findById(aviso.autorId)!!
+            val del = repo.excluirAviso(aviso, autor)
+            assertTrue(del.isSuccess)
+        }
+        assertEquals(1, avisoDao.count()) // resta apenas o de amanha
 
-        assertEquals(1, filtradosHoje.size)
-        assertEquals(aHoje.id, filtradosHoje[0].id)
-
-        assertEquals(1, filtradosAmanha.size)
-        assertEquals(aAmanha.id, filtradosAmanha[0].id)
+        // Simula reabertura do app chamando SeedManager novamente
+        SeedManager.ensureSeeded(usuarioDao, cursoDao, turmaDao, avisoDao, metadataDao)
+        val aposReabrir = avisoDao.getAllList()
+        assertEquals("Avisos excluidos nao devem voltar e nem duplicar amanha", 1, aposReabrir.size)
+        assertEquals(amanha, aposReabrir[0].data)
     }
 
-    // RN03: Limite maximo da mensagem (200 caracteres)
+    // =========================================================================
+    // Ponto 5: Data do aviso e reposicao rejeitam texto invalido ("abc", "35/12/2026")
+    // =========================================================================
     @Test
-    fun testRN03_limiteMensagem200Caracteres() {
-        val mensagemValida = "Aviso normal dentro do limite de 200 caracteres."
-        val mensagemLimite = "A".repeat(200)
-        val mensagemInvalida = "A".repeat(201)
+    fun testPonto05_datasInvalidasSaoRejeitadasNoFormERepositorio() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        advanceUntilIdle()
+        val profAna = usuarioDao.findByEmail("ana@ifsp.edu.br")!!
+        val formVm = AvisoFormViewModel(repository)
 
-        assertTrue(mensagemValida.length <= 200)
-        assertTrue(mensagemLimite.length <= 200)
-        assertFalse(mensagemInvalida.length <= 200)
-    }
+        assertFalse(DateUtils.isValidDate("abc"))
+        assertFalse(DateUtils.isValidDate("35/12/2026"))
+        assertFalse(DateUtils.isValidDate("29/02/2026"))
+        assertTrue(DateUtils.isValidDate("07/12/2026"))
+        assertTrue(DateUtils.isValidDate("2026-12-07"))
 
-    // HU03 Caso 05: Data no passado (RN04)
-    @Test
-    fun testHU03_dataNaoPodeEstarNoPassado() {
-        val hojeIso = DateUtils.todayIso()
-        val amanhaIso = DateUtils.tomorrowIso()
-        val ontemIso = DateUtils.daysFromTodayIso(-1)
+        // Testa no ViewModel com "abc"
+        formVm.onTurmaSelected(turmaDao.findById(2L)!!)
+        formVm.onDataChange("abc")
+        formVm.onMensagemChange("Teste de data invalida")
+        assertFalse(formVm.validar())
+        assertEquals("Data inválida. Use o formato dd/MM/aaaa", formVm.erroData)
 
-        assertFalse("Hoje nao e passado", DateUtils.isPastDate(hojeIso))
-        assertFalse("Amanha nao e passado", DateUtils.isPastDate(amanhaIso))
-        assertTrue("Ontem e passado", DateUtils.isPastDate(ontemIso))
-    }
+        // Testa no ViewModel com "35/12/2026"
+        formVm.onDataChange("35/12/2026")
+        assertFalse(formVm.validar())
+        assertEquals("Data inválida. Use o formato dd/MM/aaaa", formVm.erroData)
 
-    // HU03 Caso 06: Horario de fim deve ser estritamente maior que inicio (RN05)
-    @Test
-    fun testHU03_horarioFimMaiorQueInicio() {
-        val inicio = "20:40"
-        val fimInvalido = "19:00"
-        val fimIgual = "20:40"
-        val fimValido = "21:30"
+        // Testa no ViewModel com reposicao invalida
+        formVm.onDataChange(DateUtils.todayBr())
+        formVm.onTemReposicaoChange(true)
+        formVm.onReposicaoDataChange("35/12/2026")
+        assertFalse(formVm.validar())
+        assertEquals("Data de reposição inválida. Use o formato dd/MM/aaaa", formVm.erroReposicao)
 
-        assertFalse("Fim 19:00 e anterior a 20:40", fimInvalido > inicio)
-        assertFalse("Fim igual a inicio nao e permitido", fimIgual > inicio)
-        assertTrue("Fim 21:30 e posterior a 20:40", fimValido > inicio)
-    }
-
-    // HU02 Caso 06 & RN06: Aviso tardio com antecedencia < 24 horas
-    @Test
-    fun testRN06_avisoTardioMenorQue24Horas() {
-        val agora = System.currentTimeMillis()
-
-        // Aula daqui a 3 horas (deve ser tardio - HU02 Caso 06)
-        val cal3h = Calendar.getInstance()
-        cal3h.timeInMillis = agora + (3 * 60 * 60 * 1000L)
-        val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val sdfTime = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val data3h = sdfDate.format(cal3h.time)
-        val hora3h = sdfTime.format(cal3h.time)
-        val isTardio3h = DateUtils.isAvisoTardio(data3h, hora3h, agora)
-
-        // Aula daqui a 48 horas (nao tardio)
-        val cal48h = Calendar.getInstance()
-        cal48h.timeInMillis = agora + (48 * 60 * 60 * 1000L)
-        val data48h = sdfDate.format(cal48h.time)
-        val hora48h = sdfTime.format(cal48h.time)
-        val isTardio48h = DateUtils.isAvisoTardio(data48h, hora48h, agora)
-
-        assertTrue("Aviso publicado 3h antes deve ser classificado como tardio", isTardio3h)
-        assertFalse("Aviso publicado 48h antes nao deve ser classificado como tardio", isTardio48h)
-    }
-
-    // HU04 Caso 03 & 04: Apenas autor pode editar ou excluir (RN07)
-    @Test
-    fun testRN07_apenasAutorPodeEditarExcluir() {
-        val profAnaId = 2L
-        val caeId = 3L
-
-        val avisoAna = Aviso(
-            id = 10,
+        // Testa diretamente no MuralRepository
+        val resAbc = repository.salvarAviso(
             tipo = TipoAviso.AULA_CANCELADA,
-            turmaId = 1,
+            turmaId = 2L,
             turmaNome = "BCC 3º sem",
-            data = "2026-11-25",
+            data = "abc",
             horaInicio = "19:00",
             horaFim = "20:40",
-            mensagem = "Aula cancelada",
-            autorId = profAnaId,
-            autorNome = "Profª. Ana Beatriz"
+            mensagem = "Teste",
+            substituto = null,
+            reposicaoData = null,
+            reposicaoHora = null,
+            autor = profAna
         )
+        assertTrue(resAbc.isFailure)
 
-        assertTrue("Prof. Ana e a autora e pode editar/excluir", avisoAna.autorId == profAnaId)
-        assertFalse("CAE nao e o autor e nao pode editar/excluir (HU04 Caso 04)", avisoAna.autorId == caeId)
+        val res35 = repository.salvarAviso(
+            tipo = TipoAviso.AULA_CANCELADA,
+            turmaId = 2L,
+            turmaNome = "BCC 3º sem",
+            data = "35/12/2026",
+            horaInicio = "19:00",
+            horaFim = "20:40",
+            mensagem = "Teste",
+            substituto = null,
+            reposicaoData = null,
+            reposicaoHora = null,
+            autor = profAna
+        )
+        assertTrue(res35.isFailure)
     }
 
-    // HU03 Caso 07: Validacao de reposicao (RN09)
+    // =========================================================================
+    // Ponto 6: Falha ao gravar/excluir no banco tratada (UC03 fluxo 5a)
+    // =========================================================================
     @Test
-    fun testRN09_validacaoDataReposicao() {
-        val dataAviso = "2026-11-20"
-        val dataReposicaoValida = "2026-11-28"
-        val dataReposicaoAnterior = "2026-11-19"
-        val dataReposicaoIgual = "2026-11-20"
-        val dataReposicaoAposFimPeriodo = "2026-12-20"
-        val fimPeriodoLetivo = "2026-12-18"
+    fun testPonto06_falhaDeBancoRetornaMensagemAmigavelSemCrash() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        advanceUntilIdle()
+        val profAna = usuarioDao.findByEmail("ana@ifsp.edu.br")!!
 
-        assertTrue("Data de reposicao 28/11 e posterior a 20/11", dataReposicaoValida > dataAviso)
-        assertTrue("Data de reposicao 28/11 esta dentro do periodo letivo", dataReposicaoValida <= fimPeriodoLetivo)
+        // Falha ao inserir
+        avisoDao.throwOnInsert = true
+        val formVm = AvisoFormViewModel(repository)
+        formVm.onTurmaSelected(turmaDao.findById(2L)!!)
+        formVm.onDataChange(DateUtils.todayBr())
+        formVm.onMensagemChange("Mensagem valida")
 
-        assertFalse("Data de reposicao nao pode ser anterior a data do aviso", dataReposicaoAnterior > dataAviso)
-        assertFalse("Data de reposicao nao pode ser igual a data do aviso", dataReposicaoIgual > dataAviso)
-        assertFalse("Data de reposicao nao pode ser apos 18/12/2026 (HU03 Caso 07)", dataReposicaoAposFimPeriodo <= fimPeriodoLetivo)
+        var saved = false
+        formVm.salvar(profAna) { saved = true }
+        advanceUntilIdle()
+
+        assertFalse(saved)
+        assertEquals("Não foi possível salvar. Tente novamente.", formVm.erroGeral)
+        avisoDao.throwOnInsert = false
+
+        // Falha ao excluir
+        val muralVm = MuralViewModel(repository)
+        val avisoAna = avisoDao.getAllList().first { it.autorId == profAna.id }
+        avisoDao.throwOnDelete = true
+        muralVm.solicitarExclusao(avisoAna)
+        muralVm.confirmarExclusao(profAna)
+        advanceUntilIdle()
+
+        assertEquals("Não foi possível excluir. Tente novamente.", muralVm.feedbackMensagem)
+        avisoDao.throwOnDelete = false
     }
 
-    // Divergencia 03 & HU02 Caso 05: Filtro por intervalo de horario (19:00–22:30)
+    // =========================================================================
+    // Ponto 8: Filtros do mural resetam ao sair / trocar de usuario (RN08)
+    // =========================================================================
     @Test
-    fun testPonto03_filtroHorarioIntervalo19as22h30() {
-        val inicioMin = DateUtils.timeToMinutes("19:00")
-        val fimMax = DateUtils.timeToMinutes("22:30")
+    fun testPonto08_filtrosResetamAoFazerLogoutETrocarUsuario() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        advanceUntilIdle()
 
-        fun matchesIntervalo(horaInicio: String): Boolean {
-            val min = DateUtils.timeToMinutes(horaInicio)
-            return min in inicioMin..fimMax
-        }
+        val muralVm = MuralViewModel(repository)
+        val job = backgroundScope.launch { muralVm.avisos.collect {} }
 
-        assertTrue("19:00 inicia no intervalo", matchesIntervalo("19:00"))
-        assertTrue("20:40 inicia no intervalo", matchesIntervalo("20:40"))
-        assertTrue("22:30 inicia no intervalo", matchesIntervalo("22:30"))
-        assertFalse("13:30 (tarde) nao deve aparecer no intervalo da noite", matchesIntervalo("13:30"))
-        assertFalse("08:00 (manha) nao deve aparecer no intervalo da noite", matchesIntervalo("08:00"))
-        assertFalse("22:31 ultrapassa o intervalo", matchesIntervalo("22:31"))
+        // Maria faz login e aplica filtros
+        assertTrue(repository.login("maria@aluno.ifsp.edu.br", "123").isSuccess)
+        advanceUntilIdle()
+
+        muralVm.setTurmaFiltro(6L) // Tecnico 1o ano
+        muralVm.setDataFiltro(FiltroData.AMANHA)
+        muralVm.setHorarioFiltro(FiltroHorario.NOITE)
+        assertEquals(6L, muralVm.filtroTurmaId)
+        assertEquals(FiltroData.AMANHA, muralVm.filtroData)
+        assertEquals(FiltroHorario.NOITE, muralVm.filtroHorario)
+
+        // Maria sai
+        repository.logout()
+        advanceUntilIdle()
+
+        assertNull(muralVm.filtroTurmaId)
+        assertEquals(FiltroData.HOJE, muralVm.filtroData)
+        assertEquals(FiltroHorario.TODOS, muralVm.filtroHorario)
+
+        // Ana entra -> deve abrir nos avisos de Hoje, todas as turmas e todos os horarios
+        assertTrue(repository.login("ana@ifsp.edu.br", "123").isSuccess)
+        advanceUntilIdle()
+
+        assertNull(muralVm.filtroTurmaId)
+        assertEquals(FiltroData.HOJE, muralVm.filtroData)
+        assertEquals(FiltroHorario.TODOS, muralVm.filtroHorario)
+        assertEquals(3, muralVm.avisos.value.size)
+
+        job.cancel()
     }
 
-    // Divergencia 04 & RN06: Aviso tardio na edicao deve usar data/hora de publicacao original
+    // =========================================================================
+    // Ponto 9a & 9b: Filtro de Manha/Tarde/Noite no MuralViewModel + formatacao de data
+    // =========================================================================
     @Test
-    fun testPonto04_avisoTardioPreservadoNaEdicao() {
-        val aulaTimestamp = 1764000000000L // Data/hora da aula
-        val publicadoOriginalmente = aulaTimestamp - (48 * 60 * 60 * 1000L) // Publicado 48h antes (nao tardio)
-        val momentoEdicao = aulaTimestamp - (2 * 60 * 60 * 1000L) // Editado 2h antes da aula
+    fun testPonto09_filtroManhaTardeNoiteEFormatacaoDataReposicao() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        advanceUntilIdle()
+        val profAna = usuarioDao.findByEmail("ana@ifsp.edu.br")!!
 
-        val sdfDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val sdfTime = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val aulaCal = Calendar.getInstance().apply { timeInMillis = aulaTimestamp }
-        val dataAula = sdfDate.format(aulaCal.time)
-        val horaAula = sdfTime.format(aulaCal.time)
+        // Publica aviso de manha para hoje (08:00-09:40)
+        val res = repository.salvarAviso(
+            tipo = TipoAviso.AULA_CANCELADA,
+            turmaId = 6L,
+            turmaNome = "Técnico 1º ano",
+            data = DateUtils.todayBr(),
+            horaInicio = "08:00",
+            horaFim = "09:40",
+            mensagem = "Aula da manha cancelada",
+            substituto = null,
+            reposicaoData = "2026-12-07",
+            reposicaoHora = "10:00",
+            autor = profAna
+        )
+        assertTrue(res.isSuccess)
 
-        // Se recalculasse com o momento da edicao (como antes do fix), ficaria 'true' incorretamente!
-        val calculoErradoComEdicao = DateUtils.isAvisoTardio(dataAula, horaAula, momentoEdicao)
-        // Calculo correto mantendo o timestamp original de publicacao
-        val calculoCorretoComPublicacaoOriginal = DateUtils.isAvisoTardio(dataAula, horaAula, publicadoOriginalmente)
+        val muralVm = MuralViewModel(repository)
+        val job = backgroundScope.launch { muralVm.avisos.collect {} }
+        advanceUntilIdle()
 
-        assertTrue("Momento da edicao geraria selo tardio indevido", calculoErradoComEdicao)
-        assertFalse("Aviso original publicado 48h antes nao deve se tornar tardio na edicao", calculoCorretoComPublicacaoOriginal)
+        // Filtro Manha (07:00-12:30)
+        muralVm.setHorarioFiltro(FiltroHorario.MANHA)
+        advanceUntilIdle()
+        val manha = muralVm.avisos.value
+        assertEquals(1, manha.size)
+        assertEquals("08:00", manha[0].horaInicio)
+
+        // Filtro Tarde (13:30-17:10)
+        muralVm.setHorarioFiltro(FiltroHorario.TARDE)
+        advanceUntilIdle()
+        val tarde = muralVm.avisos.value
+        assertEquals(1, tarde.size)
+        assertEquals("13:30", tarde[0].horaInicio)
+
+        // Filtro Noite (19:00-22:30)
+        muralVm.setHorarioFiltro(FiltroHorario.NOITE)
+        advanceUntilIdle()
+        val noite = muralVm.avisos.value
+        assertEquals(2, noite.size)
+        assertTrue(noite.all { it.horaInicio in listOf("19:00", "20:50") })
+
+        // Ponto 9b: Data de reposicao deve ser formatada em dd/MM/yyyy (nunca 2026-12-07 cru)
+        assertEquals("07/12/2026", DateUtils.formatForDisplay("2026-12-07"))
+
+        job.cancel()
     }
 
-    // Divergencia 05 & RN05: Validacao de horario numerico vs texto livre
+    // =========================================================================
+    // RN02, RN03, RN05, RN06 (edicao), RN07 (autoria), RN09 via codigo real do app
+    // =========================================================================
     @Test
-    fun testPonto05_validacaoNumericaHorarioEFormato() {
-        // String comparison trap: "9:00" vs "10:00"
-        val horaInicio = "9:00"
-        val horaFim = "10:00"
+    fun testRegrasNegocioCompletasViaRepositorioEViewModel() = runTest(testDispatcher) {
+        repository = createSeededRepository(this)
+        advanceUntilIdle()
 
-        // Em comparacao lexicografica de string: "10:00" <= "9:00" e TRUE (falha de validacao!)
-        assertTrue("String comparison compara errado por ordem de caracteres ASCII", horaFim <= horaInicio)
+        val alunoMaria = usuarioDao.findByEmail("maria@aluno.ifsp.edu.br")!!
+        val profAna = usuarioDao.findByEmail("ana@ifsp.edu.br")!!
+        val cae = usuarioDao.findByEmail("cae@ifsp.edu.br")!!
 
-        // Com o fix numerico em DateUtils:
-        assertTrue("DateUtils compara numericamente os minutos", DateUtils.isHoraFimValida(horaInicio, horaFim))
-        assertEquals("09:00", DateUtils.normalizeTime("9:00"))
-        assertEquals("10:00", DateUtils.normalizeTime("10:00"))
+        // RN02: Aluno nao pode publicar
+        val resAluno = repository.salvarAviso(
+            tipo = TipoAviso.OUTRO,
+            turmaId = 1L,
+            turmaNome = "BCC 1º sem",
+            data = DateUtils.tomorrowBr(),
+            horaInicio = "19:00",
+            horaFim = "20:40",
+            mensagem = "Tentativa de aluno",
+            substituto = null,
+            reposicaoData = null,
+            reposicaoHora = null,
+            autor = alunoMaria
+        )
+        assertTrue(resAluno.isFailure)
 
-        // Formatos invalidos de texto livre
-        assertFalse("Texto livre 'abc' e rejeitado", DateUtils.isValidTime("abc"))
-        assertFalse("Horario invalido 25:00 e rejeitado", DateUtils.isValidTime("25:00"))
-        assertFalse("Minuto invalido 19:65 e rejeitado", DateUtils.isValidTime("19:65"))
-        assertTrue("Horario 19:00 e valido", DateUtils.isValidTime("19:00"))
-        assertTrue("Horario 09:00 e valido", DateUtils.isValidTime("09:00"))
-    }
+        // RN03: Troca sem substituto e mensagem > 200 caracteres
+        val formVm = AvisoFormViewModel(repository)
+        formVm.onTipoChange(TipoAviso.TROCA_DE_AULA)
+        formVm.onTurmaSelected(turmaDao.findById(4L)!!)
+        formVm.onDataChange(DateUtils.tomorrowBr())
+        formVm.onMensagemChange("A".repeat(200))
+        assertEquals(200, formVm.mensagem.length)
+        formVm.onMensagemChange("A".repeat(201)) // bloqueia acima de 200
+        assertEquals(200, formVm.mensagem.length)
+        assertFalse(formVm.validar())
+        assertEquals("Informe a disciplina ou o professor substituto", formVm.erroSubstituto)
 
-    // Divergencia 06: Validacao do horario de reposicao
-    @Test
-    fun testPonto06_validacaoHoraReposicao() {
-        val horaValida = "13:30"
-        val horaInvalida = "invalido"
+        // RN05: Comparacao numerica ("9:00" -> "10:00" valido; "20:40" -> "19:00" invalido)
+        formVm.onSubstitutoChange("Banco de Dados - Prof. Carlos")
+        formVm.onHoraInicioChange("20:40")
+        formVm.onHoraFimChange("19:00")
+        assertFalse(formVm.validar())
+        assertEquals("A hora de fim deve ser maior que a de início", formVm.erroHoraFim)
 
-        assertTrue("Hora de reposicao 13:30 e valida", DateUtils.isValidTime(horaValida))
-        assertFalse("Hora de reposicao com texto livre e invalida", DateUtils.isValidTime(horaInvalida))
-    }
+        formVm.onHoraInicioChange("9:00")
+        formVm.onHoraFimChange("10:00")
+        assertTrue(formVm.validar())
 
-    // Divergencia 02 & HU02: Filtro por data especifica (qualquer data)
-    @Test
-    fun testPonto02_filtroDataEspecifica() {
-        val aviso1 = Aviso(id = 1, tipo = TipoAviso.AULA_CANCELADA, turmaId = 1, turmaNome = "BCC", data = "2026-11-20", horaInicio = "19:00", horaFim = "20:40", mensagem = "M", autorId = 1, autorNome = "A")
-        val aviso2 = Aviso(id = 2, tipo = TipoAviso.AULA_CANCELADA, turmaId = 1, turmaNome = "BCC", data = "2026-11-28", horaInicio = "19:00", horaFim = "20:40", mensagem = "M", autorId = 1, autorNome = "A")
-        val avisos = listOf(aviso1, aviso2)
+        // RN09: Reposicao fora do periodo letivo (> 18/12/2026)
+        formVm.onTemReposicaoChange(true)
+        formVm.onReposicaoDataChange("20/12/2026")
+        assertFalse(formVm.validar())
+        assertEquals("A reposição deve ser até 18/12/2026", formVm.erroReposicao)
 
-        val dataSelecionada = "2026-11-28"
-        val filtrados = avisos.filter { DateUtils.normalizeToIso(it.data) == dataSelecionada }
+        // RN07: CAE nao pode editar nem excluir aviso da Prof. Ana
+        val avisoAna = avisoDao.getAllList().first { it.autorId == profAna.id }
+        val editOutro = repository.salvarAviso(
+            id = avisoAna.id,
+            tipo = avisoAna.tipo,
+            turmaId = avisoAna.turmaId,
+            turmaNome = avisoAna.turmaNome,
+            data = avisoAna.data,
+            horaInicio = "13:30",
+            horaFim = "15:10",
+            mensagem = "Editado por outro",
+            substituto = null,
+            reposicaoData = null,
+            reposicaoHora = null,
+            autor = cae
+        )
+        assertTrue(editOutro.isFailure)
 
-        assertEquals(1, filtrados.size)
-        assertEquals(2L, filtrados[0].id)
+        val delOutro = repository.excluirAviso(avisoAna, cae)
+        assertTrue(delOutro.isFailure)
+
+        // RN06 na edicao: preserva publicadoEm original (nao vira tardio se publicado > 24h antes)
+        val calAula = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 3) }
+        val dataAulaIso = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(calAula.time)
+        val avisoFuturo = Aviso(
+            tipo = TipoAviso.AULA_CANCELADA,
+            turmaId = 2L,
+            turmaNome = "BCC 3º sem",
+            data = dataAulaIso,
+            horaInicio = "19:00",
+            horaFim = "20:40",
+            mensagem = "Original",
+            autorId = profAna.id,
+            autorNome = profAna.nome,
+            publicadoEm = System.currentTimeMillis(),
+            isTardio = false
+        )
+        val futuroId = avisoDao.insert(avisoFuturo)
+        val editProprio = repository.salvarAviso(
+            id = futuroId,
+            tipo = TipoAviso.AULA_CANCELADA,
+            turmaId = 2L,
+            turmaNome = "BCC 3º sem",
+            data = dataAulaIso,
+            horaInicio = "19:00",
+            horaFim = "21:30",
+            mensagem = "Atualizado",
+            substituto = null,
+            reposicaoData = null,
+            reposicaoHora = null,
+            autor = profAna
+        )
+        assertTrue(editProprio.isSuccess)
+        val atualizado = avisoDao.findById(futuroId)!!
+        assertEquals("21:30", atualizado.horaFim)
+        assertFalse(atualizado.isTardio)
     }
 }

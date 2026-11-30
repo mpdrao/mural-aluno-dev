@@ -10,8 +10,10 @@ import br.edu.ifsp.ifsigard.data.entity.Turma
 import br.edu.ifsp.ifsigard.data.entity.Usuario
 import br.edu.ifsp.ifsigard.data.repository.MuralRepository
 import br.edu.ifsp.ifsigard.util.DateUtils
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -24,8 +26,9 @@ enum class FiltroData(val label: String) {
 
 enum class FiltroHorario(val label: String) {
     TODOS("Todos"),
-    NOITE("19:00–22:30"),
-    TARDE("13:30–17:10")
+    MANHA("07:00–12:30"),
+    TARDE("13:30–17:10"),
+    NOITE("19:00–22:30")
 }
 
 // Compatibilidade retroativa
@@ -40,6 +43,11 @@ class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
 
     val todosAvisos: StateFlow<List<Aviso>> = repository.getAvisos()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _filtroTurmaId = MutableStateFlow<Long?>(null)
+    private val _filtroData = MutableStateFlow(FiltroData.HOJE)
+    private val _dataEspecificaIso = MutableStateFlow<String?>(null)
+    private val _filtroHorario = MutableStateFlow(FiltroHorario.TODOS)
 
     var filtroTurmaId by mutableStateOf<Long?>(null)
         private set
@@ -62,55 +70,121 @@ class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
     var feedbackMensagem by mutableStateOf<String?>(null)
         private set
 
+    // Ponto 1: Fluxo reativo combinado para que a UI colete via collectAsState() e ative o Flow do Room
+    val avisos: StateFlow<List<Aviso>> = combine(
+        todosAvisos,
+        _filtroTurmaId,
+        _filtroData,
+        _dataEspecificaIso,
+        _filtroHorario
+    ) { lista, turmaId, dataFiltro, dataEsp, horarioFiltro ->
+        filtrarAvisos(lista, turmaId, dataFiltro, dataEsp, horarioFiltro)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var ultimoUsuarioId: Long? = null
+
+    init {
+        // Ponto 8: Sempre que houver logout ou troca de usuario, restaura os filtros padrao (RN08)
+        viewModelScope.launch {
+            repository.currentUser.collect { user ->
+                val novoId = user?.id
+                if (novoId == null || (ultimoUsuarioId != null && ultimoUsuarioId != novoId)) {
+                    resetFiltros()
+                }
+                ultimoUsuarioId = novoId
+            }
+        }
+    }
+
     fun setTurmaFiltro(turmaId: Long?) {
         filtroTurmaId = turmaId
+        _filtroTurmaId.value = turmaId
     }
 
     fun setDataFiltro(filtro: FiltroData, dataIso: String? = null) {
         filtroData = filtro
-        if (filtro == FiltroData.OUTRA_DATA && dataIso != null) {
-            dataEspecificaIso = DateUtils.normalizeToIso(dataIso)
+        _filtroData.value = filtro
+        val novaDataEsp = if (filtro == FiltroData.OUTRA_DATA && dataIso != null) {
+            DateUtils.normalizeToIso(dataIso)
         } else if (filtro != FiltroData.OUTRA_DATA) {
-            dataEspecificaIso = null
+            null
+        } else {
+            dataEspecificaIso
         }
+        dataEspecificaIso = novaDataEsp
+        _dataEspecificaIso.value = novaDataEsp
     }
 
     fun setHorarioFiltro(filtro: FiltroHorario) {
         filtroHorario = filtro
+        _filtroHorario.value = filtro
     }
 
     fun setTurnoFiltro(filtro: FiltroHorario) {
-        filtroHorario = filtro
+        setHorarioFiltro(filtro)
+    }
+
+    fun resetFiltros() {
+        filtroTurmaId = null
+        _filtroTurmaId.value = null
+        filtroData = FiltroData.HOJE
+        _filtroData.value = FiltroData.HOJE
+        dataEspecificaIso = null
+        _dataEspecificaIso.value = null
+        filtroHorario = FiltroHorario.TODOS
+        _filtroHorario.value = FiltroHorario.TODOS
+        avisoParaExcluir = null
+        feedbackMensagem = null
     }
 
     fun avisosFiltrados(): List<Aviso> {
+        return filtrarAvisos(
+            lista = todosAvisos.value,
+            turmaId = filtroTurmaId,
+            dataFiltro = filtroData,
+            dataEspIso = dataEspecificaIso,
+            horarioFiltro = filtroHorario
+        )
+    }
+
+    private fun filtrarAvisos(
+        lista: List<Aviso>,
+        turmaId: Long?,
+        dataFiltro: FiltroData,
+        dataEspIso: String?,
+        horarioFiltro: FiltroHorario
+    ): List<Aviso> {
         val hoje = DateUtils.todayIso()
         val amanha = DateUtils.tomorrowIso()
 
-        return todosAvisos.value.filter { aviso ->
+        return lista.filter { aviso ->
             val dataIso = DateUtils.normalizeToIso(aviso.data)
 
             // Filtro por turma (HU02 Caso 03)
-            val matchTurma = filtroTurmaId == null || aviso.turmaId == filtroTurmaId
+            val matchTurma = turmaId == null || aviso.turmaId == turmaId
 
             // Filtro por data (HU02 Caso 01 & Caso 04 & Data personalizada)
-            val matchData = when (filtroData) {
+            val matchData = when (dataFiltro) {
                 FiltroData.HOJE -> dataIso == hoje
                 FiltroData.AMANHA -> dataIso == amanha
-                FiltroData.OUTRA_DATA -> dataEspecificaIso != null && dataIso == dataEspecificaIso
+                FiltroData.OUTRA_DATA -> dataEspIso != null && dataIso == dataEspIso
                 FiltroData.TODOS -> true
             }
 
-            // Filtro por intervalo de horario (HU02 Caso 05: 19:00–22:30 | So avisos que comecam nesse intervalo aparecem)
-            val matchHorario = when (filtroHorario) {
+            // Filtro por intervalo de horario (Manha, Tarde e Noite - HU02 Caso 05 / Ponto 9a)
+            val matchHorario = when (horarioFiltro) {
                 FiltroHorario.TODOS -> true
-                FiltroHorario.NOITE -> {
+                FiltroHorario.MANHA -> {
                     val minInicio = DateUtils.timeToMinutes(aviso.horaInicio)
-                    minInicio in DateUtils.timeToMinutes("19:00")..DateUtils.timeToMinutes("22:30")
+                    minInicio in DateUtils.timeToMinutes("07:00")..DateUtils.timeToMinutes("12:30")
                 }
                 FiltroHorario.TARDE -> {
                     val minInicio = DateUtils.timeToMinutes(aviso.horaInicio)
                     minInicio in DateUtils.timeToMinutes("13:30")..DateUtils.timeToMinutes("17:10")
+                }
+                FiltroHorario.NOITE -> {
+                    val minInicio = DateUtils.timeToMinutes(aviso.horaInicio)
+                    minInicio in DateUtils.timeToMinutes("19:00")..DateUtils.timeToMinutes("22:30")
                 }
             }
 
@@ -134,7 +208,7 @@ class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
             result.onSuccess {
                 feedbackMensagem = "Aviso excluído"
             }.onFailure { ex ->
-                feedbackMensagem = ex.message ?: "Erro ao excluir aviso."
+                feedbackMensagem = ex.message ?: "Não foi possível excluir. Tente novamente."
             }
         }
     }

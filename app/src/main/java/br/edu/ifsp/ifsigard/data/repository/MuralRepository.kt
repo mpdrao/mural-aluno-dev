@@ -1,11 +1,16 @@
 package br.edu.ifsp.ifsigard.data.repository
 
+import br.edu.ifsp.ifsigard.data.dao.AvisoDao
+import br.edu.ifsp.ifsigard.data.dao.TurmaDao
+import br.edu.ifsp.ifsigard.data.dao.UsuarioDao
 import br.edu.ifsp.ifsigard.data.entity.Aviso
 import br.edu.ifsp.ifsigard.data.entity.TipoAviso
 import br.edu.ifsp.ifsigard.data.entity.Turma
 import br.edu.ifsp.ifsigard.data.entity.Usuario
 import br.edu.ifsp.ifsigard.data.local.AppDatabase
 import br.edu.ifsp.ifsigard.util.DateUtils
+import br.edu.ifsp.ifsigard.util.InputValidators
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -16,30 +21,35 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MuralRepository(
-    private val database: AppDatabase,
-    private val coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO)
+    private val usuarioDao: UsuarioDao,
+    private val turmaDao: TurmaDao,
+    private val avisoDao: AvisoDao,
+    private val ensureSeededBlock: suspend () -> Unit = {},
+    coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO)
 ) {
 
-    private val usuarioDao = database.usuarioDao()
-    private val turmaDao = database.turmaDao()
-    private val avisoDao = database.avisoDao()
+    constructor(
+        database: AppDatabase,
+        coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO)
+    ) : this(
+        usuarioDao = database.usuarioDao(),
+        turmaDao = database.turmaDao(),
+        avisoDao = database.avisoDao(),
+        ensureSeededBlock = { AppDatabase.ensureSeeded(database) },
+        coroutineScope = coroutineScope
+    )
 
     private val _currentUser = MutableStateFlow<Usuario?>(null)
     val currentUser: StateFlow<Usuario?> = _currentUser.asStateFlow()
 
     init {
         coroutineScope.launch {
-            AppDatabase.ensureSeeded(database)
+            ensureSeededBlock()
         }
     }
 
     suspend fun login(email: String, senha: String): Result<Usuario> {
         val emailTrimmed = email.trim().lowercase(Locale.ROOT)
-
-        // Garante que o banco contenha os dados do seed caso seja a primeira chamada
-        if (usuarioDao.count() == 0) {
-            AppDatabase.ensureSeeded(database)
-        }
 
         // HU01 Caso 03: Campos vazios
         if (emailTrimmed.isBlank()) {
@@ -49,27 +59,29 @@ class MuralRepository(
             return Result.failure(IllegalArgumentException("Informe a senha"))
         }
 
-        // HU01 Caso 04: Formato invalido
-        if (!emailTrimmed.contains("@") || emailTrimmed.startsWith("@") || emailTrimmed.endsWith("@")) {
-            return Result.failure(IllegalArgumentException("E-mail inválido"))
+        // HU01 Caso 04 & 05 / RN01: Formato e dominio institucional (@aluno.ifsp.edu.br e @ifsp.edu.br)
+        val erroEmail = InputValidators.validarEmailInstitucional(emailTrimmed)
+        if (erroEmail != null) {
+            return Result.failure(IllegalArgumentException(erroEmail))
         }
 
-        // HU01 Caso 05 & RN01: Dominio institucional obrigatorio (@aluno.ifsp.edu.br e @ifsp.edu.br)
-        val isDominioInstitucional = emailTrimmed.endsWith("@aluno.ifsp.edu.br") ||
-                emailTrimmed.endsWith("@ifsp.edu.br")
+        return try {
+            // Aguarda o seed unico (no-op rapido caso ja tenha sido concluido)
+            ensureSeededBlock()
 
-        if (!isDominioInstitucional) {
-            return Result.failure(IllegalArgumentException("Use seu e-mail institucional"))
+            // HU01 Caso 06 & RN01: Senha incorreta ou email nao cadastrado
+            val usuario = usuarioDao.findByEmail(emailTrimmed)
+            if (usuario == null || usuario.senha != senha) {
+                Result.failure(IllegalArgumentException("E-mail ou senha incorretos"))
+            } else {
+                _currentUser.value = usuario
+                Result.success(usuario)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Não foi possível autenticar. Tente novamente.", e))
         }
-
-        // HU01 Caso 06 & RN01: Senha incorreta ou email nao cadastrado
-        val usuario = usuarioDao.findByEmail(emailTrimmed)
-        if (usuario == null || usuario.senha != senha) {
-            return Result.failure(IllegalArgumentException("E-mail ou senha incorretos"))
-        }
-
-        _currentUser.value = usuario
-        return Result.success(usuario)
     }
 
     fun logout() {
@@ -82,7 +94,15 @@ class MuralRepository(
 
     fun getAvisos(): Flow<List<Aviso>> = avisoDao.getAllFlow()
 
-    suspend fun getAvisoById(id: Long): Aviso? = avisoDao.findById(id)
+    suspend fun getAvisoById(id: Long): Aviso? {
+        return try {
+            avisoDao.findById(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     suspend fun salvarAviso(
         id: Long = 0,
@@ -126,9 +146,10 @@ class MuralRepository(
             return Result.failure(IllegalArgumentException("Informe a disciplina ou o professor substituto"))
         }
 
-        val dataIso = DateUtils.normalizeToIso(data)
+        // Validacao estrita de data (Ponto 5) + RN04
+        val dataIso = DateUtils.parseToIsoOrNull(data)
+            ?: return Result.failure(IllegalArgumentException("Data inválida. Use o formato dd/MM/aaaa"))
 
-        // RN04: Data nao pode estar no passado
         if (DateUtils.isPastDate(dataIso)) {
             return Result.failure(IllegalArgumentException("A data não pode estar no passado"))
         }
@@ -149,10 +170,13 @@ class MuralRepository(
             return Result.failure(IllegalArgumentException("A hora de fim deve ser maior que a de início"))
         }
 
-        // RN09: Reposicao opcional
-        val reposicaoIso = reposicaoData?.let { DateUtils.normalizeToIso(it) }
+        // RN09: Reposicao opcional com validacao estrita de data
+        var reposicaoIso: String? = null
         var reposicaoHoraNorm: String? = null
-        if (!reposicaoIso.isNullOrBlank()) {
+        if (!reposicaoData.isNullOrBlank()) {
+            reposicaoIso = DateUtils.parseToIsoOrNull(reposicaoData)
+                ?: return Result.failure(IllegalArgumentException("Data de reposição inválida. Use o formato dd/MM/aaaa"))
+
             if (reposicaoIso <= dataIso) {
                 return Result.failure(IllegalArgumentException("A reposição deve ser posterior à data do aviso"))
             }
@@ -167,55 +191,62 @@ class MuralRepository(
             }
         }
 
-        return if (id == 0L) {
-            val agora = System.currentTimeMillis()
-            // RN06: Calculo de aviso tardio (< 24h de antecedencia) na publicacao
-            val isTardio = DateUtils.isAvisoTardio(dataIso, horaInicioNorm, agoraTimestamp = agora)
-            val novoAviso = Aviso(
-                tipo = tipo,
-                turmaId = turmaId,
-                turmaNome = turmaNome,
-                data = dataIso,
-                horaInicio = horaInicioNorm,
-                horaFim = horaFimNorm,
-                mensagem = mensagem.trim(),
-                substituto = substituto?.trim()?.ifBlank { null },
-                reposicaoData = reposicaoIso?.trim()?.ifBlank { null },
-                reposicaoHora = reposicaoHoraNorm ?: reposicaoHora?.trim()?.ifBlank { null },
-                autorId = autor.id,
-                autorNome = autor.nome,
-                publicadoEm = agora,
-                isTardio = isTardio
-            )
-            val insertedId = avisoDao.insert(novoAviso)
-            Result.success(insertedId)
-        } else {
-            val avisoExistente = avisoDao.findById(id)
-                ?: return Result.failure(IllegalArgumentException("Aviso não encontrado."))
+        // UC03 fluxo 5a: Falha ao gravar no banco deve ser tratada com mensagem amigavel
+        return try {
+            if (id == 0L) {
+                val agora = System.currentTimeMillis()
+                // RN06: Calculo de aviso tardio (< 24h de antecedencia) na publicacao
+                val isTardio = DateUtils.isAvisoTardio(dataIso, horaInicioNorm, agoraTimestamp = agora)
+                val novoAviso = Aviso(
+                    tipo = tipo,
+                    turmaId = turmaId,
+                    turmaNome = turmaNome,
+                    data = dataIso,
+                    horaInicio = horaInicioNorm,
+                    horaFim = horaFimNorm,
+                    mensagem = mensagem.trim(),
+                    substituto = substituto?.trim()?.ifBlank { null },
+                    reposicaoData = reposicaoIso,
+                    reposicaoHora = reposicaoHoraNorm,
+                    autorId = autor.id,
+                    autorNome = autor.nome,
+                    publicadoEm = agora,
+                    isTardio = isTardio
+                )
+                val insertedId = avisoDao.insert(novoAviso)
+                Result.success(insertedId)
+            } else {
+                val avisoExistente = avisoDao.findById(id)
+                    ?: return Result.failure(IllegalArgumentException("Aviso não encontrado."))
 
-            // RN07: Apenas autor pode editar
-            if (avisoExistente.autorId != autor.id) {
-                return Result.failure(IllegalStateException("Apenas o autor do aviso pode editá-lo."))
+                // RN07: Apenas autor pode editar
+                if (avisoExistente.autorId != autor.id) {
+                    return Result.failure(IllegalStateException("Apenas o autor do aviso pode editá-lo."))
+                }
+
+                // RN06: Na edicao, o calculo de aviso tardio considera a hora original de publicacao (publicadoEm)
+                val isTardio = DateUtils.isAvisoTardio(dataIso, horaInicioNorm, agoraTimestamp = avisoExistente.publicadoEm)
+
+                val avisoAtualizado = avisoExistente.copy(
+                    tipo = tipo,
+                    turmaId = turmaId,
+                    turmaNome = turmaNome,
+                    data = dataIso,
+                    horaInicio = horaInicioNorm,
+                    horaFim = horaFimNorm,
+                    mensagem = mensagem.trim(),
+                    substituto = substituto?.trim()?.ifBlank { null },
+                    reposicaoData = reposicaoIso,
+                    reposicaoHora = reposicaoHoraNorm,
+                    isTardio = isTardio
+                )
+                avisoDao.update(avisoAtualizado)
+                Result.success(id)
             }
-
-            // RN06: Na edicao, o calculo de aviso tardio considera a hora original de publicacao (publicadoEm)
-            val isTardio = DateUtils.isAvisoTardio(dataIso, horaInicioNorm, agoraTimestamp = avisoExistente.publicadoEm)
-
-            val avisoAtualizado = avisoExistente.copy(
-                tipo = tipo,
-                turmaId = turmaId,
-                turmaNome = turmaNome,
-                data = dataIso,
-                horaInicio = horaInicioNorm,
-                horaFim = horaFimNorm,
-                mensagem = mensagem.trim(),
-                substituto = substituto?.trim()?.ifBlank { null },
-                reposicaoData = reposicaoIso?.trim()?.ifBlank { null },
-                reposicaoHora = reposicaoHoraNorm ?: reposicaoHora?.trim()?.ifBlank { null },
-                isTardio = isTardio
-            )
-            avisoDao.update(avisoAtualizado)
-            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Não foi possível salvar. Tente novamente.", e))
         }
     }
 
@@ -224,7 +255,13 @@ class MuralRepository(
         if (aviso.autorId != solicitante.id) {
             return Result.failure(IllegalStateException("Apenas o autor pode excluir este aviso."))
         }
-        avisoDao.delete(aviso)
-        return Result.success(Unit)
+        return try {
+            avisoDao.delete(aviso)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Não foi possível excluir. Tente novamente.", e))
+        }
     }
 }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
@@ -29,9 +28,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -119,7 +119,7 @@ fun AvisoFormScreen(
         DatePickerDialog(
             context,
             { _, year, month, dayOfMonth ->
-                onDataSelecionada(String.format(Locale.ROOT, "%04d-%02d-%02d", year, month + 1, dayOfMonth))
+                onDataSelecionada(String.format(Locale.ROOT, "%02d/%02d/%04d", dayOfMonth, month + 1, year))
             },
             ano,
             mes,
@@ -211,26 +211,27 @@ fun AvisoFormScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            ExposedDropdownMenuBox(
+                expanded = turmaMenuExpanded,
+                onExpandedChange = { turmaMenuExpanded = !turmaMenuExpanded },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 OutlinedTextField(
                     value = viewModel.turmaNome.ifBlank { "Selecione uma turma" },
                     onValueChange = {},
                     readOnly = true,
                     isError = viewModel.erroTurma != null,
                     trailingIcon = {
-                        IconButton(onClick = { turmaMenuExpanded = true }) {
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Selecionar turma", tint = IfGreen)
-                        }
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = turmaMenuExpanded)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { turmaMenuExpanded = true }
+                        .menuAnchor()
                 )
 
-                DropdownMenu(
+                ExposedDropdownMenu(
                     expanded = turmaMenuExpanded,
-                    onDismissRequest = { turmaMenuExpanded = false },
-                    modifier = Modifier.fillMaxWidth(0.9f)
+                    onDismissRequest = { turmaMenuExpanded = false }
                 ) {
                     turmas.forEach { turma ->
                         DropdownMenuItem(

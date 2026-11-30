@@ -7,51 +7,89 @@ import java.util.Locale
 
 object DateUtils {
 
-    private val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val brFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+    private val brRegex = Regex("^\\d{2}/\\d{2}/\\d{4}$")
+    private val isoRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val timeRegex = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$")
 
-    fun todayIso(): String = isoFormat.format(Date())
+    private fun newIsoFormat(): SimpleDateFormat =
+        SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { isLenient = false }
+
+    private fun newBrFormat(): SimpleDateFormat =
+        SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).apply { isLenient = false }
+
+    private fun newIsoDateTimeFormat(): SimpleDateFormat =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).apply { isLenient = false }
+
+    fun todayIso(): String = newIsoFormat().format(Date())
 
     fun tomorrowIso(): String {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, 1)
-        return isoFormat.format(cal.time)
+        return newIsoFormat().format(cal.time)
     }
 
     fun daysFromTodayIso(days: Int): String {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, days)
-        return isoFormat.format(cal.time)
+        return newIsoFormat().format(cal.time)
     }
 
-    fun todayBr(): String = brFormat.format(Date())
+    fun todayBr(): String = newBrFormat().format(Date())
 
     fun tomorrowBr(): String {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, 1)
-        return brFormat.format(cal.time)
+        return newBrFormat().format(cal.time)
     }
 
     /**
-     * Normaliza qualquer entrada de data (ex: "25/11/2026" ou "2026-11-25") para o padrao ISO "yyyy-MM-dd".
-     * Retorna a propria string se nao for possivel fazer o parse.
+     * Faz o parse estrito de uma data ("dd/MM/yyyy" ou "yyyy-MM-dd") para o formato ISO "yyyy-MM-dd".
+     * Retorna null se o texto nao representar uma data valida no calendario.
      */
-    fun normalizeToIso(dateStr: String): String {
+    fun parseToIsoOrNull(dateStr: String): String? {
         val trimmed = dateStr.trim()
-        if (trimmed.isEmpty()) return ""
+        if (trimmed.isEmpty()) return null
 
         return try {
-            if (trimmed.contains("/")) {
-                val parsed = brFormat.parse(trimmed)
-                if (parsed != null) isoFormat.format(parsed) else trimmed
-            } else if (trimmed.contains("-")) {
-                val parsed = isoFormat.parse(trimmed)
-                if (parsed != null) isoFormat.format(parsed) else trimmed
-            } else {
-                trimmed
+            when {
+                brRegex.matches(trimmed) -> {
+                    val parsed = newBrFormat().parse(trimmed) ?: return null
+                    newIsoFormat().format(parsed)
+                }
+                isoRegex.matches(trimmed) -> {
+                    val parsed = newIsoFormat().parse(trimmed) ?: return null
+                    newIsoFormat().format(parsed)
+                }
+                else -> null
             }
-        } catch (e: Exception) {
-            trimmed
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Retorna true apenas se a string representar uma data valida nos formatos dd/MM/yyyy ou yyyy-MM-dd.
+     */
+    fun isValidDate(dateStr: String): Boolean = parseToIsoOrNull(dateStr) != null
+
+    /**
+     * Normaliza qualquer entrada de data valida (ex: "25/11/2026" ou "2026-11-25") para "yyyy-MM-dd".
+     * Retorna a string aparada caso nao seja possivel fazer o parse.
+     */
+    fun normalizeToIso(dateStr: String): String {
+        return parseToIsoOrNull(dateStr) ?: dateStr.trim()
+    }
+
+    /**
+     * Formata uma data valida para exibicao no padrao brasileiro dd/MM/yyyy.
+     */
+    fun formatBr(dateStr: String): String {
+        val iso = parseToIsoOrNull(dateStr) ?: return dateStr.trim()
+        return try {
+            val parsed = newIsoFormat().parse(iso) ?: return dateStr.trim()
+            newBrFormat().format(parsed)
+        } catch (_: Exception) {
+            dateStr.trim()
         }
     }
 
@@ -59,34 +97,25 @@ object DateUtils {
      * Formata para exibicao amigavel: "Hoje", "Amanhã" ou "dd/MM/yyyy".
      */
     fun formatForDisplay(dateStr: String): String {
-        val iso = normalizeToIso(dateStr)
+        val iso = parseToIsoOrNull(dateStr) ?: return dateStr.trim()
         val hoje = todayIso()
         val amanha = tomorrowIso()
 
         return when (iso) {
             hoje -> "Hoje"
             amanha -> "Amanhã"
-            else -> {
-                try {
-                    val parsed = isoFormat.parse(iso)
-                    if (parsed != null) brFormat.format(parsed) else dateStr
-                } catch (e: Exception) {
-                    dateStr
-                }
-            }
+            else -> formatBr(iso)
         }
     }
 
     /**
-     * RN04: Verifica se a data e anterior a data de hoje (no passado).
+     * RN04: Verifica se uma data valida e anterior a data de hoje (no passado).
+     * Retorna false para datas invalidas (que devem ser barradas antes por isValidDate).
      */
     fun isPastDate(dateStr: String): Boolean {
-        val iso = normalizeToIso(dateStr)
-        val hoje = todayIso()
-        return iso < hoje
+        val iso = parseToIsoOrNull(dateStr) ?: return false
+        return iso < todayIso()
     }
-
-    private val timeRegex = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$")
 
     /**
      * Valida se a string representa um horario valido no formato HH:mm ou H:mm.
@@ -129,16 +158,20 @@ object DateUtils {
     /**
      * RN06: Calcula se o aviso foi publicado com menos de 24h de antecedencia da aula.
      */
-    fun isAvisoTardio(dataIso: String, horaInicioStr: String, agoraTimestamp: Long = System.currentTimeMillis()): Boolean {
+    fun isAvisoTardio(
+        dataIso: String,
+        horaInicioStr: String,
+        agoraTimestamp: Long = System.currentTimeMillis()
+    ): Boolean {
         return try {
-            val iso = normalizeToIso(dataIso)
+            val iso = parseToIsoOrNull(dataIso) ?: return false
+            if (!isValidTime(horaInicioStr)) return false
             val horaNorm = normalizeTime(horaInicioStr)
-            val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-            val aulaDate = sdf.parse("$iso $horaNorm") ?: return false
+            val aulaDate = newIsoDateTimeFormat().parse("$iso $horaNorm") ?: return false
             val diferencaMillis = aulaDate.time - agoraTimestamp
             val vinteQuatroHorasMillis = 24 * 60 * 60 * 1000L
             diferencaMillis < vinteQuatroHorasMillis
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }

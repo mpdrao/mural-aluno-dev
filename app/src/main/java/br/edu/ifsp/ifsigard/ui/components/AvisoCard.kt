@@ -209,6 +209,7 @@ fun BadgeTardio() {
 
 @Composable
 fun BadgeReposicao(data: String, hora: String?) {
+    val dataExibicao = br.edu.ifsp.ifsigard.util.DateUtils.formatForDisplay(data)
     val horaTexto = if (!hora.isNullOrBlank()) " às $hora" else ""
     Box(
         modifier = Modifier
@@ -218,7 +219,7 @@ fun BadgeReposicao(data: String, hora: String?) {
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
-            text = "Reposição: $data$horaTexto",
+            text = "Reposição: $dataExibicao$horaTexto",
             color = IfGreen,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium

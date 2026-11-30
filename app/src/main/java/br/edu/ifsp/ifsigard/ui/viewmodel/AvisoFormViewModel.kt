@@ -10,6 +10,7 @@ import br.edu.ifsp.ifsigard.data.entity.Turma
 import br.edu.ifsp.ifsigard.data.entity.Usuario
 import br.edu.ifsp.ifsigard.data.repository.MuralRepository
 import br.edu.ifsp.ifsigard.util.DateUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -173,20 +174,24 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         avisoId = id
         limparErros()
         viewModelScope.launch {
-            val aviso = repository.getAvisoById(id) ?: return@launch
-            tipo = aviso.tipo
-            turmaId = aviso.turmaId
-            turmaNome = aviso.turmaNome
-            data = DateUtils.formatForDisplay(aviso.data).let {
-                if (it == "Hoje" || it == "Amanhã") DateUtils.normalizeToIso(aviso.data) else it
+            try {
+                val aviso = repository.getAvisoById(id) ?: return@launch
+                tipo = aviso.tipo
+                turmaId = aviso.turmaId
+                turmaNome = aviso.turmaNome
+                data = DateUtils.formatBr(aviso.data)
+                horaInicio = aviso.horaInicio
+                horaFim = aviso.horaFim
+                mensagem = aviso.mensagem
+                substituto = aviso.substituto ?: ""
+                temReposicao = !aviso.reposicaoData.isNullOrBlank()
+                reposicaoData = aviso.reposicaoData?.let { DateUtils.formatBr(it) } ?: ""
+                reposicaoHora = aviso.reposicaoHora ?: ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                erroGeral = "Não foi possível carregar o aviso."
             }
-            horaInicio = aviso.horaInicio
-            horaFim = aviso.horaFim
-            mensagem = aviso.mensagem
-            substituto = aviso.substituto ?: ""
-            temReposicao = !aviso.reposicaoData.isNullOrBlank()
-            reposicaoData = aviso.reposicaoData ?: ""
-            reposicaoHora = aviso.reposicaoHora ?: ""
         }
     }
 
@@ -200,20 +205,27 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
             valido = false
         }
 
-        // HU03 Caso 04: Sem data
-        if (data.isBlank()) {
+        // HU03 Caso 04 & 05 / Ponto 5: Data obrigatoria, formato valido e nao no passado (RN04)
+        val dataIso = if (data.isBlank()) {
             erroData = "Informe a data"
             valido = false
+            null
         } else {
-            // HU03 Caso 05: Data no passado (RN04)
-            val dataIso = DateUtils.normalizeToIso(data)
-            if (DateUtils.isPastDate(dataIso)) {
+            val parsed = DateUtils.parseToIsoOrNull(data)
+            if (parsed == null) {
+                erroData = "Data inválida. Use o formato dd/MM/aaaa"
+                valido = false
+                null
+            } else if (DateUtils.isPastDate(parsed)) {
                 erroData = "A data não pode estar no passado"
                 valido = false
+                parsed
+            } else {
+                parsed
             }
         }
 
-            // HU03: Horarios obrigatorios e validacao de formato (HH:mm)
+        // HU03: Horarios obrigatorios e validacao de formato (HH:mm)
         if (horaInicio.isBlank()) {
             erroHoraInicio = "Informe o horário de início"
             valido = false
@@ -249,16 +261,17 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
             valido = false
         }
 
-        // HU03 Caso 07: Reposicao opcional (RN09)
+        // HU03 Caso 07 & Ponto 5: Reposicao opcional com validacao estrita de data (RN09)
         if (temReposicao) {
             if (reposicaoData.isBlank()) {
                 erroReposicao = "Informe a data da reposição"
                 valido = false
             } else {
-                val dataIso = DateUtils.normalizeToIso(data)
-                val repoIso = DateUtils.normalizeToIso(reposicaoData)
-
-                if (repoIso <= dataIso) {
+                val repoIso = DateUtils.parseToIsoOrNull(reposicaoData)
+                if (repoIso == null) {
+                    erroReposicao = "Data de reposição inválida. Use o formato dd/MM/aaaa"
+                    valido = false
+                } else if (dataIso != null && repoIso <= dataIso) {
                     erroReposicao = "A reposição deve ser posterior à data do aviso"
                     valido = false
                 } else if (repoIso > "2026-12-18") {

@@ -83,7 +83,7 @@ fun MuralScreen(
 ) {
     val context = LocalContext.current
     val turmas by viewModel.turmas.collectAsState()
-    val avisos = viewModel.avisosFiltrados()
+    val avisos by viewModel.avisos.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var turmaMenuExpanded by remember { mutableStateOf(false) }
@@ -284,12 +284,20 @@ fun MuralScreen(
 
                     Spacer(modifier = Modifier.size(8.dp))
 
-                    // Filtro por Intervalo de Horário (HU02 Caso 05: 19:00–22:30 ou 13:30–17:10)
+                    // Filtro por Intervalo de Horário (Manhã, Tarde e Noite)
                     FiltroHorario.values().forEach { horario ->
                         if (horario != FiltroHorario.TODOS || viewModel.filtroHorario != FiltroHorario.TODOS) {
+                            val selecionado = viewModel.filtroHorario == horario
                             FilterChip(
-                                selected = viewModel.filtroHorario == horario,
-                                onClick = { viewModel.setHorarioFiltro(horario) },
+                                selected = selecionado,
+                                onClick = {
+                                    val proximo = if (selecionado && horario != FiltroHorario.TODOS) {
+                                        FiltroHorario.TODOS
+                                    } else {
+                                        horario
+                                    }
+                                    viewModel.setHorarioFiltro(proximo)
+                                },
                                 label = { Text(horario.label, fontSize = 12.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = IfGreenLight,
@@ -342,8 +350,9 @@ fun MuralScreen(
                 onDismissRequest = { viewModel.cancelarExclusao() },
                 title = { Text(text = "Confirmar exclusão") },
                 text = {
+                    val dataFormatadaAviso = DateUtils.formatForDisplay(aviso.data)
                     Text(
-                        text = "Deseja realmente excluir o aviso de ${aviso.tipo.label} da turma ${aviso.turmaNome} (${aviso.data} das ${aviso.horaInicio} às ${aviso.horaFim})?"
+                        text = "Deseja realmente excluir o aviso de ${aviso.tipo.label} da turma ${aviso.turmaNome} ($dataFormatadaAviso das ${aviso.horaInicio} às ${aviso.horaFim})?"
                     )
                 },
                 confirmButton = {

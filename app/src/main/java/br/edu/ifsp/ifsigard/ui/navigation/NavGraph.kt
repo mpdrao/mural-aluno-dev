@@ -68,6 +68,7 @@ fun AppNavGraph(
                         navController.navigate(Screen.AvisoForm.createRoute(id))
                     },
                     onLogout = {
+                        muralViewModel.resetFiltros()
                         authViewModel.logout {
                             navController.navigate(Screen.Login.route) {
                                 popUpTo(0)
