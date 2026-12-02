@@ -5,6 +5,15 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 6: Utilitarios de Data e Horario
+ * Arquivo: DateUtils.kt
+ * O que faz: Ajuda o aplicativo a ler, validar, comparar e exibir datas e
+ * horarios sem erros, alem de calcular quando um aviso deve receber o selo
+ * "Aviso tardio" (menos de 24 horas antes da aula).
+ * ============================================================================
+ */
 object DateUtils {
 
     private val brRegex = Regex("^\\d{2}/\\d{2}/\\d{4}$")

@@ -20,6 +20,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 5: Regras de Negocio e Repositorio Central
+ * Arquivo: MuralRepository.kt
+ * O que faz: Faz a ponte entre as telas e o banco de dados, aplicando as
+ * regras do sistema (quem pode entrar, quem pode publicar, validacao de
+ * datas, horarios, aviso tardio e controle de autoria).
+ * ============================================================================
+ */
 class MuralRepository(
     private val usuarioDao: UsuarioDao,
     private val turmaDao: TurmaDao,
@@ -48,6 +57,11 @@ class MuralRepository(
         }
     }
 
+    /*
+     * Funcao: login
+     * O que faz: Confere se o e-mail e valido e institucional (@aluno.ifsp.edu.br
+     * ou @ifsp.edu.br), busca o usuario no banco e valida a senha.
+     */
     suspend fun login(email: String, senha: String): Result<Usuario> {
         val emailTrimmed = email.trim().lowercase(Locale.ROOT)
 
@@ -84,16 +98,24 @@ class MuralRepository(
         }
     }
 
+    /*
+     * Funcao: logout
+     * O que faz: Encerra a sessao do usuario atual limpando quem esta logado.
+     */
     fun logout() {
         _currentUser.value = null
     }
 
+    /* Retorna todas as turmas com atualizacao automatica para os filtros. */
     fun getTurmas(): Flow<List<Turma>> = turmaDao.getAll()
 
+    /* Retorna a lista simples de turmas cadastradas. */
     suspend fun getTurmasList(): List<Turma> = turmaDao.getAllList()
 
+    /* Retorna todos os avisos com atualizacao automatica quando o banco muda. */
     fun getAvisos(): Flow<List<Aviso>> = avisoDao.getAllFlow()
 
+    /* Busca um aviso especifico para abrir preenchido na tela de edicao. */
     suspend fun getAvisoById(id: Long): Aviso? {
         return try {
             avisoDao.findById(id)
@@ -104,6 +126,12 @@ class MuralRepository(
         }
     }
 
+    /*
+     * Funcao: salvarAviso
+     * O que faz: Valida todas as regras de publicacao (perfil servidor, campos
+     * obrigatorios, data valida e nao passada, hora de fim maior que inicio,
+     * reposicao e autoria) e salva ou atualiza o aviso tratando possiveis falhas.
+     */
     suspend fun salvarAviso(
         id: Long = 0,
         tipo: TipoAviso,
@@ -250,6 +278,11 @@ class MuralRepository(
         }
     }
 
+    /*
+     * Funcao: excluirAviso
+     * O que faz: Confere se quem pediu a exclusao e o proprio autor do aviso e
+     * remove o registro do banco de forma segura.
+     */
     suspend fun excluirAviso(aviso: Aviso, solicitante: Usuario): Result<Unit> {
         // RN07: Apenas o autor do aviso pode excluir
         if (aviso.autorId != solicitante.id) {

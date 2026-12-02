@@ -22,6 +22,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 4: Banco de Dados Local
+ * Arquivo: AppDatabase.kt
+ * O que faz: Cria e abre o arquivo do banco de dados SQLite no aparelho
+ * ("ifsigard_mural.db") e dispara o carregamento inicial de dados.
+ * ============================================================================
+ */
 @Database(
     entities = [Usuario::class, Curso::class, Turma::class, Aviso::class, AppMetadata::class],
     version = 3,
@@ -40,6 +48,11 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        /*
+         * Funcao: getDatabase
+         * O que faz: Garante que exista apenas uma conexao aberta com o banco no
+         * aplicativo inteiro e pede para carregar os dados iniciais.
+         */
         fun getDatabase(context: Context, scope: CoroutineScope = CoroutineScope(Dispatchers.IO)): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -58,6 +71,11 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /*
+         * Funcao: ensureSeeded
+         * O que faz: Executa a carga inicial dentro de uma transacao segura para
+         * evitar falhas ou dados pela metade no banco.
+         */
         suspend fun ensureSeeded(database: AppDatabase) = withContext(Dispatchers.IO) {
             try {
                 database.withTransaction {

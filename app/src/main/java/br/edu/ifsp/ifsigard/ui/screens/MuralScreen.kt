@@ -72,6 +72,15 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Telas do Aplicativo (T2 - Mural)
+ * Arquivo: MuralScreen.kt
+ * O que faz: Exibe o mural geral do dia, os filtros de turma, data e turno
+ * (Manha, Tarde e Noite), a lista de avisos em tempo real, o botao de novo
+ * aviso para servidores e o dialogo de confirmacao de exclusao.
+ * ============================================================================
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MuralScreen(

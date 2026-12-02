@@ -6,6 +6,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 10: Identidade Visual (Tipografia)
+ * Arquivo: Type.kt
+ * O que faz: Define os tamanhos e estilos de texto usados nos titulos e cards.
+ * ============================================================================
+ */
 val Typography = Typography(
     titleLarge = TextStyle(
         fontFamily = FontFamily.Default,

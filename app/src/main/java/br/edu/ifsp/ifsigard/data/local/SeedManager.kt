@@ -16,14 +16,26 @@ import br.edu.ifsp.ifsigard.util.DateUtils
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Gerencia a carga inicial unica (seed) de forma serializada e idempotente.
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 4: Banco de Dados Local (Carga Inicial)
+ * Arquivo: SeedManager.kt
+ * O que faz: Preenche o banco na primeira vez que o app e aberto com usuarios,
+ * cursos, turmas e 4 avisos de exemplo. Garante que isso rode uma unica vez
+ * e sem duplicar dados, mesmo se o usuario apagar avisos depois.
+ * ============================================================================
  */
 object SeedManager {
 
     const val KEY_AVISOS_SEED_DONE = "initial_avisos_seeded"
     private val seedMutex = Mutex()
 
+    /*
+     * Funcao: ensureSeeded
+     * O que faz: Verifica passo a passo se usuarios, cursos, turmas e avisos
+     * iniciais ja existem. Se ainda nao existirem, cria tudo de forma segura
+     * e marca no banco que os avisos iniciais ja foram carregados.
+     */
     suspend fun ensureSeeded(
         usuarioDao: UsuarioDao,
         cursoDao: CursoDao,

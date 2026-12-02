@@ -41,6 +41,15 @@ import br.edu.ifsp.ifsigard.ui.theme.IfRedLight
 import br.edu.ifsp.ifsigard.ui.theme.TextPrimary
 import br.edu.ifsp.ifsigard.ui.theme.TextSecondary
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Componentes Visuais
+ * Arquivo: AvisoCard.kt
+ * O que faz: Desenha o cartao individual de cada aviso no mural, incluindo o
+ * selo colorido do tipo, horario, autor, substituto, selo de "Aviso tardio",
+ * data da reposicao formatada e botoes de Editar/Excluir para o autor.
+ * ============================================================================
+ */
 @Composable
 fun AvisoCard(
     aviso: Aviso,

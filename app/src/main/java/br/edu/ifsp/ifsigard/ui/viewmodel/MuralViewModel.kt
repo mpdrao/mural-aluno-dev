@@ -34,6 +34,15 @@ enum class FiltroHorario(val label: String) {
 // Compatibilidade retroativa
 typealias FiltroTurno = FiltroHorario
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 7: Controle da Tela do Mural (ViewModel)
+ * Arquivo: MuralViewModel.kt
+ * O que faz: Mantem a lista de avisos sincronizada com o banco, aplica os
+ * filtros por turma, data e turno (Manha, Tarde e Noite), limpa filtros ao
+ * sair do app e controla a confirmacao de exclusao.
+ * ============================================================================
+ */
 class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
 
     val currentUser = repository.currentUser
@@ -124,6 +133,7 @@ class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
         setHorarioFiltro(filtro)
     }
 
+    /* Reinicia todos os filtros para o padrao do dia (Hoje, todas as turmas e horarios). */
     fun resetFiltros() {
         filtroTurmaId = null
         _filtroTurmaId.value = null
@@ -147,6 +157,11 @@ class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
         )
     }
 
+    /*
+     * Funcao: filtrarAvisos
+     * O que faz: Filtra a lista completa de avisos conforme a turma, data e
+     * turno escolhidos na tela e ordena pelo horario de inicio.
+     */
     private fun filtrarAvisos(
         lista: List<Aviso>,
         turmaId: Long?,
@@ -200,6 +215,7 @@ class MuralViewModel(private val repository: MuralRepository) : ViewModel() {
         avisoParaExcluir = null
     }
 
+    /* Pede ao repositorio para apagar o aviso selecionado e mostra o resultado na tela. */
     fun confirmarExclusao(usuario: Usuario) {
         val aviso = avisoParaExcluir ?: return
         viewModelScope.launch {

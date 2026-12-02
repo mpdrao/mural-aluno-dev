@@ -60,6 +60,14 @@ import br.edu.ifsp.ifsigard.ui.theme.TextPrimary
 import br.edu.ifsp.ifsigard.ui.theme.TextSecondary
 import br.edu.ifsp.ifsigard.ui.viewmodel.AuthViewModel
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Telas do Aplicativo (T1 - Login)
+ * Arquivo: LoginScreen.kt
+ * O que faz: Desenha a tela de entrada com e-mail institucional, senha com
+ * botao de mostrar/ocultar, mensagens de erro e atalhos para demonstracao.
+ * ============================================================================
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(

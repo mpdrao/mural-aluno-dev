@@ -16,6 +16,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 7: Controle do Formulario de Aviso (ViewModel)
+ * Arquivo: AvisoFormViewModel.kt
+ * O que faz: Guarda os dados preenchidos no formulario de novo/editar aviso,
+ * valida todos os campos antes de salvar e carrega um aviso existente quando
+ * o autor toca em Editar.
+ * ============================================================================
+ */
 class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() {
 
     val turmas: StateFlow<List<Turma>> = repository.getTurmas()
@@ -81,6 +90,7 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
     val isEdicao: Boolean
         get() = avisoId > 0
 
+    /* Limpa todos os campos e erros para cadastrar um novo aviso do zero. */
     fun resetForm() {
         avisoId = 0L
         tipo = TipoAviso.AULA_CANCELADA
@@ -166,6 +176,7 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         erroReposicao = null
     }
 
+    /* Busca um aviso ja publicado pelo id e preenche os campos do formulario para edicao. */
     fun carregarAviso(id: Long) {
         if (id <= 0) {
             resetForm()
@@ -195,6 +206,11 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         }
     }
 
+    /*
+     * Funcao: validar
+     * O que faz: Confere turma, data valida e nao passada, horarios, mensagem
+     * (ate 200 caracteres), substituto (na troca) e reposicao (se marcada).
+     */
     fun validar(): Boolean {
         var valido = true
         limparErros()
@@ -287,6 +303,11 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         return valido
     }
 
+    /*
+     * Funcao: salvar
+     * O que faz: Se a validacao passar, envia os dados para o repositorio gravar
+     * no banco e volta para o mural com uma mensagem de sucesso.
+     */
     fun salvar(usuario: Usuario, onSuccess: (String) -> Unit) {
         if (!validar()) return
 

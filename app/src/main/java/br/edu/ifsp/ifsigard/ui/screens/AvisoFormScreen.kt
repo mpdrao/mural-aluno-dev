@@ -71,6 +71,15 @@ import br.edu.ifsp.ifsigard.util.DateUtils
 import java.util.Calendar
 import java.util.Locale
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Telas do Aplicativo (T3 - Novo / Editar Aviso)
+ * Arquivo: AvisoFormScreen.kt
+ * O que faz: Desenha o formulario de publicacao e edicao de avisos, com selecao
+ * de tipo, lista de turmas, calendario de data, seletores de hora, contador de
+ * caracteres da mensagem, campo de substituto e bloco opcional de reposicao.
+ * ============================================================================
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AvisoFormScreen(

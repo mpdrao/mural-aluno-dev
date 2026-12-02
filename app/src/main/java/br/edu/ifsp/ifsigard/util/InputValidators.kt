@@ -2,16 +2,23 @@ package br.edu.ifsp.ifsigard.util
 
 import java.util.Locale
 
-/**
- * Validadores compartilhados entre camada de apresentacao (ViewModel) e repositorio.
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 6: Validadores de Entrada
+ * Arquivo: InputValidators.kt
+ * O que faz: Centraliza a conferencia do e-mail institucional para que tanto
+ * a tela de login quanto o banco usem exatamente a mesma regra.
+ * ============================================================================
  */
 object InputValidators {
 
     private val DOMINIOS_INSTITUCIONAIS = listOf("@aluno.ifsp.edu.br", "@ifsp.edu.br")
 
-    /**
-     * RN01 / HU01: Valida formato e dominio institucional do e-mail (@aluno.ifsp.edu.br ou @ifsp.edu.br).
-     * Retorna a mensagem de erro ou null se o e-mail for valido.
+    /*
+     * Funcao: validarEmailInstitucional
+     * O que faz: Verifica se o e-mail foi digitado, se tem formato valido e se
+     * termina com @aluno.ifsp.edu.br ou @ifsp.edu.br. Devolve a mensagem de erro
+     * ou null quando esta tudo certo.
      */
     fun validarEmailInstitucional(email: String): String? {
         val emailTrimmed = email.trim().lowercase(Locale.ROOT)
