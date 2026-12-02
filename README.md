@@ -27,19 +27,23 @@ app/src/main/
 │   │   │   ├── Usuario.kt                   # Entidade Usuario (perfis ALUNO, PROFESSOR, CAE, COORDENACAO)
 │   │   │   ├── Curso.kt                     # Entidade Curso (BCC, ADS, Tecnico)
 │   │   │   ├── Turma.kt                     # Entidade Turma vinculada ao Curso
-│   │   │   └── Aviso.kt                     # Entidade Aviso (tipos, horarios, tardio, reposicao)
+│   │   │   ├── Aviso.kt                     # Entidade Aviso (tipos, horarios, tardio, reposicao)
+│   │   │   └── AppMetadata.kt               # Metadados locais (controle de carga inicial unica)
 │   │   ├── dao/
 │   │   │   ├── UsuarioDao.kt                # Consultas e insercoes de usuarios
 │   │   │   ├── CursoDao.kt                  # Consultas de cursos
 │   │   │   ├── TurmaDao.kt                  # Consultas de turmas
-│   │   │   └── AvisoDao.kt                  # CRUD completo de avisos ordenados
+│   │   │   ├── AvisoDao.kt                  # CRUD completo de avisos ordenados
+│   │   │   └── AppMetadataDao.kt            # Leitura e gravacao de metadados de seed
 │   │   ├── local/
 │   │   │   ├── Converters.kt                # TypeConverters para Enums
-│   │   │   └── AppDatabase.kt               # Banco Room com carga garantida de dados iniciais (Seed)
+│   │   │   ├── SeedManager.kt               # Carga inicial unica, thread-safe e idempotente
+│   │   │   └── AppDatabase.kt               # Banco Room com transacao de seed
 │   │   └── repository/
 │   │       └── MuralRepository.kt           # Centralizacao das regras de negocio e operacoes de dados
 │   ├── util/
-│   │   └── DateUtils.kt                     # Utilitario de normalizacao e calculo de datas e aviso tardio
+│   │   ├── DateUtils.kt                     # Utilitario thread-safe de datas, validacao estrita e aviso tardio
+│   │   └── InputValidators.kt               # Validadores compartilhados de e-mail institucional
 │   ├── ui/
 │   │   ├── theme/
 │   │   │   ├── Color.kt                     # Paleta oficial IFSP (Verde IF, Vermelho, Ambar, Cinza)
@@ -80,7 +84,7 @@ app/src/test/
 | **RN05 (Horário)** | Horário de fim deve ser estritamente maior que o de início. | Verificação `horaFim > horaInicio` no formulário. |
 | **RN06 (Aviso Tardio)** | Publicado com antecedência menor que 24 horas do início da aula recebe selo "Aviso tardio". | Cálculo automático em `MuralRepository.calcularAvisoTardio` e exibição de badge vermelho no card. |
 | **RN07 (Autoria)** | Apenas o autor do aviso pode editá-lo ou excluí-lo (com diálogo de confirmação). | Botões "Editar" e "Excluir" exibidos condicionalmente apenas quando `usuarioLogado.id == aviso.autorId`. |
-| **RN08 (Mural Padrão)** | Abre nos avisos de "Hoje", ordenados pelo horário de início. Filtros por Turma, Data e Turno. | Padrão `FiltroData.HOJE` no `MuralViewModel` com ordenação por `data` e `horaInicio`. |
+| **RN08 (Mural Padrão)** | Abre nos avisos de "Hoje", ordenados pelo horário de início. Filtros por Turma, Data e Turno (Manhã, Tarde e Noite), resetados ao sair. | Padrão `FiltroData.HOJE` no `MuralViewModel`, turnos `07:00–12:30`, `13:30–17:10` e `19:00–22:30`, com reset ao fazer logout. |
 | **RN09 (Reposição)** | Reposição é opcional. Se informada, data deve ser posterior à do aviso e dentro do período letivo (até 18/12/2026). | Validação no formulário e exibição de badge de reposição no card. |
 
 ---
@@ -89,11 +93,14 @@ app/src/test/
 
 Todos os usuários abaixo possuem a senha padrão `123`:
 
+- **Aluna**: `maria@aluno.ifsp.edu.br` (perfil Aluno - apenas consulta)
 - **Aluno**: `lucas.silva@aluno.ifsp.edu.br` (perfil Aluno - apenas consulta)
-- **Professor 1**: `ana.beatriz@ifsp.edu.br` (perfil Professor - cria e gerencia seus avisos)
-- **Professor 2**: `carlos.alberto@ifsp.edu.br` (perfil Professor - cria e gerencia seus avisos)
+- **Professora 1**: `ana@ifsp.edu.br` (perfil Professor - cria e gerencia seus avisos)
+- **Professor 2**: `carlos@ifsp.edu.br` (perfil Professor - cria e gerencia seus avisos)
 - **CAE**: `cae@ifsp.edu.br` (perfil CAE - Apoio ao Estudante)
-- **Coordenação**: `coordenacao.bcc@ifsp.edu.br` (perfil Coordenação BCC)
+- **Coordenação**: `coordenacao@ifsp.edu.br` (perfil Coordenação BCC)
+
+> **Nota sobre Domínio Institucional Obrigatório**: O sistema valida obrigatoriamente os domínios `@ifsp.edu.br` (servidores) e `@aluno.ifsp.edu.br` (estudantes). Qualquer outro domínio é rejeitado.
 
 Na tela de Login, há um painel de atalhos rápidos ("Quem é quem") para preencher as credenciais de teste com um toque.
 

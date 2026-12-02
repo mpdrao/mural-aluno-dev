@@ -1,5 +1,7 @@
 package br.edu.ifsp.ifsigard.ui.screens
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
@@ -27,9 +28,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -64,7 +67,19 @@ import br.edu.ifsp.ifsigard.ui.theme.IfRed
 import br.edu.ifsp.ifsigard.ui.theme.TextPrimary
 import br.edu.ifsp.ifsigard.ui.theme.TextSecondary
 import br.edu.ifsp.ifsigard.ui.viewmodel.AvisoFormViewModel
+import br.edu.ifsp.ifsigard.util.DateUtils
+import java.util.Calendar
+import java.util.Locale
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Telas do Aplicativo (T3 - Novo / Editar Aviso)
+ * Arquivo: AvisoFormScreen.kt
+ * O que faz: Desenha o formulario de publicacao e edicao de avisos, com selecao
+ * de tipo, lista de turmas, calendario de data, seletores de hora, contador de
+ * caracteres da mensagem, campo de substituto e bloco opcional de reposicao.
+ * ============================================================================
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AvisoFormScreen(
@@ -74,8 +89,52 @@ fun AvisoFormScreen(
     onNavigateBack: () -> Unit,
     onSaveSuccess: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val turmas by viewModel.turmas.collectAsState()
     var turmaMenuExpanded by remember { mutableStateOf(false) }
+
+    fun abrirSeletorHora(horaAtual: String, onHoraSelecionada: (String) -> Unit) {
+        val cal = Calendar.getInstance()
+        var h = 19
+        var m = 0
+        if (DateUtils.isValidTime(horaAtual)) {
+            val parts = horaAtual.trim().split(":")
+            h = parts[0].toIntOrNull() ?: 19
+            m = parts[1].toIntOrNull() ?: 0
+        }
+        TimePickerDialog(
+            context,
+            { _, hourOfDay, minute ->
+                onHoraSelecionada(String.format(Locale.ROOT, "%02d:%02d", hourOfDay, minute))
+            },
+            h,
+            m,
+            true
+        ).show()
+    }
+
+    fun abrirSeletorData(dataAtual: String, onDataSelecionada: (String) -> Unit) {
+        val cal = Calendar.getInstance()
+        var ano = cal.get(Calendar.YEAR)
+        var mes = cal.get(Calendar.MONTH)
+        var dia = cal.get(Calendar.DAY_OF_MONTH)
+        val iso = DateUtils.normalizeToIso(dataAtual)
+        if (iso.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) {
+            val parts = iso.split("-")
+            ano = parts[0].toIntOrNull() ?: ano
+            mes = (parts[1].toIntOrNull() ?: (mes + 1)) - 1
+            dia = parts[2].toIntOrNull() ?: dia
+        }
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                onDataSelecionada(String.format(Locale.ROOT, "%02d/%02d/%04d", dayOfMonth, month + 1, year))
+            },
+            ano,
+            mes,
+            dia
+        ).show()
+    }
 
     LaunchedEffect(avisoId) {
         if (avisoId > 0) {
@@ -161,26 +220,27 @@ fun AvisoFormScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            ExposedDropdownMenuBox(
+                expanded = turmaMenuExpanded,
+                onExpandedChange = { turmaMenuExpanded = !turmaMenuExpanded },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 OutlinedTextField(
                     value = viewModel.turmaNome.ifBlank { "Selecione uma turma" },
                     onValueChange = {},
                     readOnly = true,
                     isError = viewModel.erroTurma != null,
                     trailingIcon = {
-                        IconButton(onClick = { turmaMenuExpanded = true }) {
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Selecionar turma", tint = IfGreen)
-                        }
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = turmaMenuExpanded)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { turmaMenuExpanded = true }
+                        .menuAnchor()
                 )
 
-                DropdownMenu(
+                ExposedDropdownMenu(
                     expanded = turmaMenuExpanded,
-                    onDismissRequest = { turmaMenuExpanded = false },
-                    modifier = Modifier.fillMaxWidth(0.9f)
+                    onDismissRequest = { turmaMenuExpanded = false }
                 ) {
                     turmas.forEach { turma ->
                         DropdownMenuItem(
@@ -212,7 +272,11 @@ fun AvisoFormScreen(
                 onValueChange = { viewModel.onDataChange(it) },
                 placeholder = { Text("Ex: 25/11/2026 ou 2026-11-25") },
                 isError = viewModel.erroData != null,
-                leadingIcon = { Icon(Icons.Default.DateRange, contentDescription = null, tint = IfGreen) },
+                leadingIcon = {
+                    IconButton(onClick = { abrirSeletorData(viewModel.data) { viewModel.onDataChange(it) } }) {
+                        Icon(Icons.Default.DateRange, contentDescription = "Selecionar data", tint = IfGreen)
+                    }
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -232,7 +296,11 @@ fun AvisoFormScreen(
                         onValueChange = { viewModel.onHoraInicioChange(it) },
                         placeholder = { Text("19:00") },
                         isError = viewModel.erroHoraInicio != null,
-                        leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null, tint = IfGreen) },
+                        leadingIcon = {
+                            IconButton(onClick = { abrirSeletorHora(viewModel.horaInicio) { viewModel.onHoraInicioChange(it) } }) {
+                                Icon(Icons.Default.Schedule, contentDescription = "Selecionar hora início", tint = IfGreen)
+                            }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -250,7 +318,11 @@ fun AvisoFormScreen(
                         onValueChange = { viewModel.onHoraFimChange(it) },
                         placeholder = { Text("20:40") },
                         isError = viewModel.erroHoraFim != null,
-                        leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null, tint = IfGreen) },
+                        leadingIcon = {
+                            IconButton(onClick = { abrirSeletorHora(viewModel.horaFim) { viewModel.onHoraFimChange(it) } }) {
+                                Icon(Icons.Default.Schedule, contentDescription = "Selecionar hora término", tint = IfGreen)
+                            }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -353,6 +425,11 @@ fun AvisoFormScreen(
                                     value = viewModel.reposicaoData,
                                     onValueChange = { viewModel.onReposicaoDataChange(it) },
                                     placeholder = { Text("Ex: 28/11/2026") },
+                                    trailingIcon = {
+                                        IconButton(onClick = { abrirSeletorData(viewModel.reposicaoData) { viewModel.onReposicaoDataChange(it) } }) {
+                                            Icon(Icons.Default.DateRange, contentDescription = "Selecionar data", tint = IfGreen)
+                                        }
+                                    },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -364,6 +441,11 @@ fun AvisoFormScreen(
                                     value = viewModel.reposicaoHora,
                                     onValueChange = { viewModel.onReposicaoHoraChange(it) },
                                     placeholder = { Text("13:30") },
+                                    trailingIcon = {
+                                        IconButton(onClick = { abrirSeletorHora(viewModel.reposicaoHora) { viewModel.onReposicaoHoraChange(it) } }) {
+                                            Icon(Icons.Default.Schedule, contentDescription = "Selecionar horário", tint = IfGreen)
+                                        }
+                                    },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )

@@ -10,11 +10,21 @@ import br.edu.ifsp.ifsigard.data.entity.Turma
 import br.edu.ifsp.ifsigard.data.entity.Usuario
 import br.edu.ifsp.ifsigard.data.repository.MuralRepository
 import br.edu.ifsp.ifsigard.util.DateUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 7: Controle do Formulario de Aviso (ViewModel)
+ * Arquivo: AvisoFormViewModel.kt
+ * O que faz: Guarda os dados preenchidos no formulario de novo/editar aviso,
+ * valida todos os campos antes de salvar e carrega um aviso existente quando
+ * o autor toca em Editar.
+ * ============================================================================
+ */
 class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() {
 
     val turmas: StateFlow<List<Turma>> = repository.getTurmas()
@@ -80,6 +90,7 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
     val isEdicao: Boolean
         get() = avisoId > 0
 
+    /* Limpa todos os campos e erros para cadastrar um novo aviso do zero. */
     fun resetForm() {
         avisoId = 0L
         tipo = TipoAviso.AULA_CANCELADA
@@ -165,6 +176,7 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         erroReposicao = null
     }
 
+    /* Busca um aviso ja publicado pelo id e preenche os campos do formulario para edicao. */
     fun carregarAviso(id: Long) {
         if (id <= 0) {
             resetForm()
@@ -173,23 +185,32 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         avisoId = id
         limparErros()
         viewModelScope.launch {
-            val aviso = repository.getAvisoById(id) ?: return@launch
-            tipo = aviso.tipo
-            turmaId = aviso.turmaId
-            turmaNome = aviso.turmaNome
-            data = DateUtils.formatForDisplay(aviso.data).let {
-                if (it == "Hoje" || it == "Amanhã") DateUtils.normalizeToIso(aviso.data) else it
+            try {
+                val aviso = repository.getAvisoById(id) ?: return@launch
+                tipo = aviso.tipo
+                turmaId = aviso.turmaId
+                turmaNome = aviso.turmaNome
+                data = DateUtils.formatBr(aviso.data)
+                horaInicio = aviso.horaInicio
+                horaFim = aviso.horaFim
+                mensagem = aviso.mensagem
+                substituto = aviso.substituto ?: ""
+                temReposicao = !aviso.reposicaoData.isNullOrBlank()
+                reposicaoData = aviso.reposicaoData?.let { DateUtils.formatBr(it) } ?: ""
+                reposicaoHora = aviso.reposicaoHora ?: ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                erroGeral = "Não foi possível carregar o aviso."
             }
-            horaInicio = aviso.horaInicio
-            horaFim = aviso.horaFim
-            mensagem = aviso.mensagem
-            substituto = aviso.substituto ?: ""
-            temReposicao = !aviso.reposicaoData.isNullOrBlank()
-            reposicaoData = aviso.reposicaoData ?: ""
-            reposicaoHora = aviso.reposicaoHora ?: ""
         }
     }
 
+    /*
+     * Funcao: validar
+     * O que faz: Confere turma, data valida e nao passada, horarios, mensagem
+     * (ate 200 caracteres), substituto (na troca) e reposicao (se marcada).
+     */
     fun validar(): Boolean {
         var valido = true
         limparErros()
@@ -200,30 +221,43 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
             valido = false
         }
 
-        // HU03 Caso 04: Sem data
-        if (data.isBlank()) {
+        // HU03 Caso 04 & 05 / Ponto 5: Data obrigatoria, formato valido e nao no passado (RN04)
+        val dataIso = if (data.isBlank()) {
             erroData = "Informe a data"
             valido = false
+            null
         } else {
-            // HU03 Caso 05: Data no passado (RN04)
-            val dataIso = DateUtils.normalizeToIso(data)
-            if (DateUtils.isPastDate(dataIso)) {
+            val parsed = DateUtils.parseToIsoOrNull(data)
+            if (parsed == null) {
+                erroData = "Data inválida. Use o formato dd/MM/aaaa"
+                valido = false
+                null
+            } else if (DateUtils.isPastDate(parsed)) {
                 erroData = "A data não pode estar no passado"
                 valido = false
+                parsed
+            } else {
+                parsed
             }
         }
 
-        // HU03: Horarios obrigatorios
+        // HU03: Horarios obrigatorios e validacao de formato (HH:mm)
         if (horaInicio.isBlank()) {
             erroHoraInicio = "Informe o horário de início"
+            valido = false
+        } else if (!DateUtils.isValidTime(horaInicio)) {
+            erroHoraInicio = "Horário de início inválido (HH:mm)"
             valido = false
         }
 
         if (horaFim.isBlank()) {
             erroHoraFim = "Informe o horário de fim"
             valido = false
-        } else if (horaFim <= horaInicio) {
-            // HU03 Caso 06: Horario invalido (RN05)
+        } else if (!DateUtils.isValidTime(horaFim)) {
+            erroHoraFim = "Horário de fim inválido (HH:mm)"
+            valido = false
+        } else if (erroHoraInicio == null && !DateUtils.isHoraFimValida(horaInicio, horaFim)) {
+            // HU03 Caso 06: Horario invalido (RN05) - comparacao numerica
             erroHoraFim = "A hora de fim deve ser maior que a de início"
             valido = false
         }
@@ -243,20 +277,24 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
             valido = false
         }
 
-        // HU03 Caso 07: Reposicao opcional (RN09)
+        // HU03 Caso 07 & Ponto 5: Reposicao opcional com validacao estrita de data (RN09)
         if (temReposicao) {
             if (reposicaoData.isBlank()) {
                 erroReposicao = "Informe a data da reposição"
                 valido = false
             } else {
-                val dataIso = DateUtils.normalizeToIso(data)
-                val repoIso = DateUtils.normalizeToIso(reposicaoData)
-
-                if (repoIso <= dataIso) {
+                val repoIso = DateUtils.parseToIsoOrNull(reposicaoData)
+                if (repoIso == null) {
+                    erroReposicao = "Data de reposição inválida. Use o formato dd/MM/aaaa"
+                    valido = false
+                } else if (dataIso != null && repoIso <= dataIso) {
                     erroReposicao = "A reposição deve ser posterior à data do aviso"
                     valido = false
                 } else if (repoIso > "2026-12-18") {
                     erroReposicao = "A reposição deve ser até 18/12/2026"
+                    valido = false
+                } else if (reposicaoHora.isNotBlank() && !DateUtils.isValidTime(reposicaoHora)) {
+                    erroReposicao = "Horário de reposição inválido (use o formato HH:mm)"
                     valido = false
                 }
             }
@@ -265,6 +303,11 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
         return valido
     }
 
+    /*
+     * Funcao: salvar
+     * O que faz: Se a validacao passar, envia os dados para o repositorio gravar
+     * no banco e volta para o mural com uma mensagem de sucesso.
+     */
     fun salvar(usuario: Usuario, onSuccess: (String) -> Unit) {
         if (!validar()) return
 
@@ -272,6 +315,9 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
             isSaving = true
             val dataIso = DateUtils.normalizeToIso(data)
             val repoIso = if (temReposicao && reposicaoData.isNotBlank()) DateUtils.normalizeToIso(reposicaoData) else null
+            val hInicioNorm = DateUtils.normalizeTime(horaInicio)
+            val hFimNorm = DateUtils.normalizeTime(horaFim)
+            val hRepoNorm = if (temReposicao && reposicaoHora.isNotBlank()) DateUtils.normalizeTime(reposicaoHora) else null
 
             val result = repository.salvarAviso(
                 id = avisoId,
@@ -279,12 +325,12 @@ class AvisoFormViewModel(private val repository: MuralRepository) : ViewModel() 
                 turmaId = turmaId,
                 turmaNome = turmaNome,
                 data = dataIso,
-                horaInicio = horaInicio,
-                horaFim = horaFim,
+                horaInicio = hInicioNorm,
+                horaFim = hFimNorm,
                 mensagem = mensagem,
                 substituto = if (tipo == TipoAviso.TROCA_DE_AULA) substituto else null,
                 reposicaoData = repoIso,
-                reposicaoHora = if (temReposicao) reposicaoHora.ifBlank { null } else null,
+                reposicaoHora = hRepoNorm,
                 autor = usuario
             )
             isSaving = false
