@@ -60,6 +60,14 @@ import br.edu.ifsp.ifsigard.ui.theme.TextPrimary
 import br.edu.ifsp.ifsigard.ui.theme.TextSecondary
 import br.edu.ifsp.ifsigard.ui.viewmodel.AuthViewModel
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Telas do Aplicativo (T1 - Login)
+ * Arquivo: LoginScreen.kt
+ * O que faz: Desenha a tela de entrada com e-mail institucional, senha com
+ * botao de mostrar/ocultar, mensagens de erro e atalhos para demonstracao.
+ * ============================================================================
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(
@@ -119,7 +127,7 @@ fun LoginScreen(
                 value = viewModel.email,
                 onValueChange = { viewModel.onEmailChange(it) },
                 label = { Text("E-mail institucional") },
-                placeholder = { Text("nome@aluno.ifsp.edu.br ou nome@ifsp.edu.br") },
+                placeholder = { Text("maria@aluno.ifsp.edu.br ou ana@ifsp.edu.br") },
                 leadingIcon = {
                     Icon(imageVector = Icons.Default.Email, contentDescription = null, tint = IfGreen)
                 },
@@ -237,21 +245,21 @@ fun LoginScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { viewModel.preencherCredenciais("lucas.silva@aluno.ifsp.edu.br") },
+                            onClick = { viewModel.preencherCredenciais("maria@aluno.ifsp.edu.br") },
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Text(text = "Aluno", fontSize = 11.sp)
+                            Text(text = "Aluna (Maria)", fontSize = 11.sp)
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.preencherCredenciais("ana.beatriz@ifsp.edu.br") },
+                            onClick = { viewModel.preencherCredenciais("ana@ifsp.edu.br") },
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(text = "Profª. Ana", fontSize = 11.sp)
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.preencherCredenciais("carlos.alberto@ifsp.edu.br") },
+                            onClick = { viewModel.preencherCredenciais("carlos@ifsp.edu.br") },
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(text = "Prof. Carlos", fontSize = 11.sp)
@@ -265,7 +273,7 @@ fun LoginScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.preencherCredenciais("coordenacao.bcc@ifsp.edu.br") },
+                            onClick = { viewModel.preencherCredenciais("coordenacao@ifsp.edu.br") },
                             modifier = Modifier.height(32.dp)
                         ) {
                             Text(text = "Coordenação", fontSize = 11.sp)

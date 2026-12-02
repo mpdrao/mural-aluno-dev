@@ -3,10 +3,18 @@ package br.edu.ifsp.ifsigard.data.entity
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 2: Modelos de Dados (Entidades)
+ * Arquivo: Aviso.kt
+ * O que faz: Define os tipos de aviso (Aula cancelada, Troca de aula ou Outro)
+ * e todas as informacoes de cada aviso salvo no banco de dados.
+ * ============================================================================
+ */
 enum class TipoAviso(val label: String) {
     AULA_CANCELADA("Aula cancelada"),
     TROCA_DE_AULA("Troca de aula"),
-    OUTRO("Outro")
+    OUTRO("Outro aviso")
 }
 
 @Entity(tableName = "avisos")

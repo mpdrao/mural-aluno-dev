@@ -5,6 +5,14 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 2: Modelos de Dados (Entidades)
+ * Arquivo: Turma.kt
+ * O que faz: Representa uma turma ligada a um curso (por exemplo, "BCC 3o sem")
+ * para organizar e filtrar os avisos no mural.
+ * ============================================================================
+ */
 @Entity(
     tableName = "turmas",
     foreignKeys = [

@@ -41,6 +41,15 @@ import br.edu.ifsp.ifsigard.ui.theme.IfRedLight
 import br.edu.ifsp.ifsigard.ui.theme.TextPrimary
 import br.edu.ifsp.ifsigard.ui.theme.TextSecondary
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 8: Componentes Visuais
+ * Arquivo: AvisoCard.kt
+ * O que faz: Desenha o cartao individual de cada aviso no mural, incluindo o
+ * selo colorido do tipo, horario, autor, substituto, selo de "Aviso tardio",
+ * data da reposicao formatada e botoes de Editar/Excluir para o autor.
+ * ============================================================================
+ */
 @Composable
 fun AvisoCard(
     aviso: Aviso,
@@ -209,6 +218,7 @@ fun BadgeTardio() {
 
 @Composable
 fun BadgeReposicao(data: String, hora: String?) {
+    val dataExibicao = br.edu.ifsp.ifsigard.util.DateUtils.formatForDisplay(data)
     val horaTexto = if (!hora.isNullOrBlank()) " às $hora" else ""
     Box(
         modifier = Modifier
@@ -218,7 +228,7 @@ fun BadgeReposicao(data: String, hora: String?) {
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
-            text = "Reposição: $data$horaTexto",
+            text = "Reposição: $dataExibicao$horaTexto",
             color = IfGreen,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium

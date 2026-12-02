@@ -18,6 +18,14 @@ import br.edu.ifsp.ifsigard.ui.viewmodel.AuthViewModel
 import br.edu.ifsp.ifsigard.ui.viewmodel.AvisoFormViewModel
 import br.edu.ifsp.ifsigard.ui.viewmodel.MuralViewModel
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 9: Navegacao entre Telas
+ * Arquivo: NavGraph.kt
+ * O que faz: Controla o caminho entre Login, Mural e Formulario de Aviso,
+ * impedindo acesso sem login e limpando os filtros ao sair da conta.
+ * ============================================================================
+ */
 sealed class Screen(val route: String) {
     object Login : Screen("login")
     object Mural : Screen("mural")
@@ -68,6 +76,7 @@ fun AppNavGraph(
                         navController.navigate(Screen.AvisoForm.createRoute(id))
                     },
                     onLogout = {
+                        muralViewModel.resetFiltros()
                         authViewModel.logout {
                             navController.navigate(Screen.Login.route) {
                                 popUpTo(0)

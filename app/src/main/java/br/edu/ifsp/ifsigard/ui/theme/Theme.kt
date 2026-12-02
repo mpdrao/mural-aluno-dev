@@ -6,6 +6,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 10: Identidade Visual (Tema)
+ * Arquivo: Theme.kt
+ * O que faz: Aplica a paleta de cores e as fontes do aplicativo inteiro.
+ * ============================================================================
+ */
 private val LightColorScheme = lightColorScheme(
     primary = IfGreen,
     onPrimary = Color.White,

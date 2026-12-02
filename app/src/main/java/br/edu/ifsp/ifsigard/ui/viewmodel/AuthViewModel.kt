@@ -7,9 +7,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import br.edu.ifsp.ifsigard.data.entity.Usuario
 import br.edu.ifsp.ifsigard.data.repository.MuralRepository
+import br.edu.ifsp.ifsigard.util.InputValidators
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+/*
+ * ============================================================================
+ * RELATORIO DE CODIGO - ETAPA 7: Controle da Tela de Login (ViewModel)
+ * Arquivo: AuthViewModel.kt
+ * O que faz: Guarda o que o usuario digita no login (e-mail, senha e erros)
+ * e coordena a entrada e a saida do aplicativo.
+ * ============================================================================
+ */
 class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
 
     var email by mutableStateOf("")
@@ -32,6 +41,7 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
 
     val currentUser = repository.currentUser
 
+    /* Atualiza o e-mail digitado e limpa mensagens de erro antigas. */
     fun onEmailChange(newEmail: String) {
         email = newEmail
         erroEmail = null
@@ -44,6 +54,7 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
         erroGeral = null
     }
 
+    /* Preenche e-mail e senha de um usuario de exemplo ao tocar nos atalhos. */
     fun preencherCredenciais(seedEmail: String, seedSenha: String = "123") {
         email = seedEmail
         senha = seedSenha
@@ -52,6 +63,11 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
         erroGeral = null
     }
 
+    /*
+     * Funcao: login
+     * O que faz: Valida se e-mail e senha estao preenchidos e corretos, pede a
+     * confirmacao ao repositorio e abre o mural caso o acesso seja aprovado.
+     */
     fun login(onSuccess: (Usuario) -> Unit) {
         var valido = true
         erroEmail = null
@@ -60,9 +76,10 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
 
         val emailTrimmed = email.trim().lowercase(Locale.ROOT)
 
-        // HU01 Caso 03: Campos vazios
-        if (emailTrimmed.isBlank()) {
-            erroEmail = "Informe o e-mail"
+        // HU01 Caso 03, 04, 05 & RN01: Validacao de campos, formato e dominio institucional
+        val validacaoEmail = InputValidators.validarEmailInstitucional(emailTrimmed)
+        if (validacaoEmail != null) {
+            erroEmail = validacaoEmail
             valido = false
         }
         if (senha.isBlank()) {
@@ -71,23 +88,6 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
         }
 
         if (!valido) return
-
-        // HU01 Caso 04: Formato invalido
-        if (!emailTrimmed.contains("@") || emailTrimmed.startsWith("@") || emailTrimmed.endsWith("@")) {
-            erroEmail = "E-mail inválido"
-            return
-        }
-
-        // HU01 Caso 05 & RN01: Dominio institucional
-        val isDominioInstitucional = emailTrimmed.endsWith("@aluno.ifsp.edu.br") ||
-                emailTrimmed.endsWith("@ifsp.edu.br") ||
-                emailTrimmed.endsWith("@aluno.if.edu.br") ||
-                emailTrimmed.endsWith("@if.edu.br")
-
-        if (!isDominioInstitucional) {
-            erroEmail = "Use seu e-mail institucional"
-            return
-        }
 
         viewModelScope.launch {
             isLoading = true
@@ -108,6 +108,7 @@ class AuthViewModel(private val repository: MuralRepository) : ViewModel() {
         }
     }
 
+    /* Limpa os campos da tela e encerra a sessao do usuario atual. */
     fun logout(onLoggedOut: () -> Unit) {
         repository.logout()
         email = ""
