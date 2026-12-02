@@ -76,6 +76,38 @@ Para iniciar com o banco SQLite limpo e demonstrar a carga inicial (seed) do zer
 
 ---
 
+## 3A. macOS (Android Studio e Terminal)
+
+> Testado em macOS com Android Studio, emulador `Pixel_10` e JDK 21 (Temurin): `testDebugUnitTest` com 8 testes aprovados e `assembleDebug` concluído.
+
+**Atenção ao JDK:** o Android Studio mais recente traz um Java 25 embutido, que o Gradle 8.7 do projeto não suporta (o build falha). Use o **JDK 21** (ou 17).
+
+### Pelo Android Studio
+1. **Open** → selecione a pasta `3.Implementacao/mural-aluno-dev`.
+2. **Android Studio → Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK**: escolha um **JDK 21** (ex.: `temurin-21`).
+3. Clique em **Sync Project with Gradle Files** e aguarde.
+4. Selecione o emulador na barra superior e clique em **Run** (`Ctrl + R`).
+
+### Pelo Terminal
+```bash
+cd 3.Implementacao/mural-aluno-dev
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # arquivo local, ignorado pelo git
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+./gradlew testDebugUnitTest assembleDebug
+
+# emulador (troque Pixel_10 pelo nome do seu AVD: emulator -list-avds)
+~/Library/Android/sdk/emulator/emulator -avd Pixel_10 &
+
+# instalar e abrir
+~/Library/Android/sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
+~/Library/Android/sdk/platform-tools/adb shell monkey -p br.edu.ifsp.ifsigard -c android.intent.category.LAUNCHER 1
+
+# resetar os dados do app antes da apresentação (opcional)
+~/Library/Android/sdk/platform-tools/adb shell pm clear br.edu.ifsp.ifsigard
+```
+
+---
+
 ## 4. Credenciais do Seed para Demonstração
 
 Todos os usuários de demonstração usam a senha **`123`** (e também possuem atalhos rápidos no quadro *"Usuários para demonstração"* da tela de Login):
